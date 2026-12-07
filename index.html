@@ -87,6 +87,23 @@
   .setting:first-child { border-top: 0; }
   .note { font-size: 13px; color: var(--muted); margin: 8px 4px; }
   .hidden { display: none !important; }
+  #amort { margin-top: 16px; background: var(--card2); border-radius: 14px; padding: 14px; }
+  #amort h4 { margin: 0 0 10px; font-size: 15px; }
+  #amort .stats { margin-bottom: 4px; }
+  .split-bar { height: 12px; border-radius: 6px; overflow: hidden; display: flex; margin: 6px 0 4px; }
+  .split-bar .i { background: var(--red); opacity: .8; } .split-bar .p { background: var(--green); }
+  .legend { display: flex; justify-content: space-between; font-size: 13px; }
+  table.sched { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 8px; }
+  table.sched th { text-align: right; color: var(--muted); font-weight: 600; padding: 5px 2px; border-bottom: 1px solid var(--line); }
+  table.sched td { text-align: right; padding: 5px 2px; border-bottom: 1px solid var(--line); }
+  table.sched th:first-child, table.sched td:first-child { text-align: left; }
+  .warn { color: var(--red); font-size: 14px; font-weight: 600; }
+  .extra { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  .extra input { flex: 1; padding: 9px 10px; font-size: 16px; }
+  .loan { padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; }
+  .loan:first-child { border-top: 0; padding-top: 0; } .loan:last-child { padding-bottom: 0; }
+  .loan .top { display: flex; justify-content: space-between; gap: 8px; font-weight: 650; }
+  .loan .sub { font-size: 13px; color: var(--muted); }
   .eq { padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; }
   .eq:first-child { border-top: 0; padding-top: 0; }
   .eq:last-child { padding-bottom: 0; }
@@ -130,6 +147,10 @@
     <h2>Equity</h2>
     <div class="card" id="equity"></div>
     <p class="note">Equity = what an asset is worth minus the loans against it. Link a loan to an asset by editing the debt.</p>
+
+    <h2>Interest on your loans</h2>
+    <div class="card" id="loanInterest"></div>
+    <p class="note">Each bar splits this month's payment into interest (red) and principal that pays down the loan (green). Tap a loan for its full amortization schedule.</p>
 
     <h2>Debt summary</h2>
     <div class="card"><div class="stats" id="debtStats"></div></div>
@@ -192,6 +213,11 @@
     <div><label for="fRate">Interest rate (APR %)</label><input id="fRate" inputmode="decimal" placeholder="e.g. 6.5"></div>
     <div><label for="fMin">Monthly payment</label><input id="fMin" inputmode="decimal" placeholder="0.00"></div>
   </div>
+  <div id="loanFields" class="two hidden">
+    <div><label for="fOrig">Original loan (optional)</label><input id="fOrig" inputmode="decimal" placeholder="0.00"></div>
+    <div><label for="fStart">First payment (optional)</label><input id="fStart" type="month"></div>
+  </div>
+  <div id="amort" class="hidden"></div>
   <div id="securedWrap" class="hidden">
     <label for="fSecured">Loan is against (for equity)</label>
     <select id="fSecured"></select>
@@ -281,6 +307,7 @@ function render() {
 
   renderChart(days);
   renderEquity();
+  renderLoanInterest();
   renderDebtStats();
   renderCats('asset', 'assetCats', t.a);
   renderCats('debt', 'debtCats', t.d);
@@ -349,6 +376,119 @@ function renderEquity() {
   el.innerHTML = rows.join('');
 }
 
+// Amortize a balance month by month. Returns schedule, months to payoff, total interest.
+function amortize(bal, apr, pay, extra) {
+  const r = (apr || 0) / 100 / 12, P = (pay || 0) + (extra || 0);
+  const out = { rows: [], months: 0, interest: 0, never: false, firstInt: bal * r };
+  if (!(bal > 0)) return out;
+  if (!(P > 0) || P <= bal * r + 0.005) { out.never = true; return out; }
+  let b = bal;
+  while (b > 0.005 && out.months < 1200) {
+    const int = b * r, prin = Math.min(P - int, b);
+    b -= prin; out.interest += int; out.months++;
+    if (b < 5) { out.rows.push({ int, prin: prin + b, bal: 0 }); b = 0; break; }
+    out.rows.push({ int, prin, bal: Math.max(0, b) });
+  }
+  return out;
+}
+const addMonths = n => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + n); return d; };
+const monYr = d => d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+function span(n) { const y = Math.floor(n / 12), m = n % 12; return [y ? y + (y > 1 ? ' yrs' : ' yr') : '', m ? m + ' mo' : ''].filter(Boolean).join(' ') || '0 mo'; }
+function loanFacts(d) {
+  const am = amortize(d.balance, d.rate, d.minPay, 0);
+  const f = { am, payoff: am.never || !am.months ? null : addMonths(am.months - 1) };
+  if (d.orig > 0 && d.start && d.minPay > 0) {
+    const [y, m] = d.start.split('-').map(Number), now = new Date();
+    const made = Math.max(0, (now.getFullYear() - y) * 12 + (now.getMonth() + 1 - m) + 1);
+    const prinPaid = d.orig - d.balance;
+    f.made = made; f.prinPaid = prinPaid; f.intPaid = Math.max(0, d.minPay * made - prinPaid);
+  }
+  return f;
+}
+
+function renderLoanInterest() {
+  const el = document.getElementById('loanInterest');
+  const loans = S.accounts.filter(a => a.kind === 'debt' && a.balance > 0).sort((p, q) => q.balance * q.rate - p.balance * p.rate);
+  if (!loans.length) { el.innerHTML = '<div class="muted">No loans yet.</div>'; return; }
+  el.innerHTML = loans.map(d => {
+    const f = loanFacts(d), int = d.balance * (d.rate || 0) / 100 / 12;
+    let bar = '', line;
+    if (!d.rate) line = 'Add the interest rate to see the interest.';
+    else if (!d.minPay) line = `${money(int)} interest this month · add the monthly payment for payoff`;
+    else if (f.am.never) line = `<span class="warn">Payment ${money(d.minPay)} doesn't cover the ${money(int)} monthly interest</span>`;
+    else {
+      const ip = Math.min(100, int / d.minPay * 100);
+      bar = `<div class="split-bar"><span class="i" style="width:${ip}%"></span><span class="p" style="width:${100 - ip}%"></span></div>
+        <div class="legend"><span class="neg">${money(int)} interest</span><span class="pos">${money(d.minPay - int)} principal</span></div>`;
+      line = `${money(f.am.interest, true)} interest left · paid off ${monYr(f.payoff)} (${span(f.am.months)})`;
+    }
+    return `<div class="loan" data-id="${d.id}"><div class="top"><span>${catInfo('debt', d.cat)[2]} ${esc(d.name)}</span><span class="neg">${money(d.balance, true)}</span></div>
+      <div class="sub">${d.rate ? d.rate + '% APR' : 'no rate'}${d.minPay ? ' · ' + money(d.minPay) + '/mo' : ''}${f.intPaid != null ? ' · ' + money(f.intPaid, true) + ' interest paid so far' : ''}</div>
+      ${bar}<div class="sub" style="margin-top:4px">${line}</div></div>`;
+  }).join('');
+}
+
+// Live amortization panel inside the debt form.
+let showMonthly = false;
+function renderAmort() {
+  const el = document.getElementById('amort');
+  if (kind !== 'debt') { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  const v = id => parseNum(document.getElementById(id).value);
+  const bal = Math.abs(v('fBal')), apr = v('fRate'), pay = v('fMin');
+  const extraEl = document.getElementById('fExtra'), extra = extraEl ? v('fExtra') : NaN;
+  if (!(bal > 0) || isNaN(apr) || !(pay > 0)) {
+    el.innerHTML = '<h4>Amortization</h4><div class="muted" style="font-size:14px">Enter the amount owed, interest rate and monthly payment to see how much goes to interest, your payoff date and the full schedule.</div>';
+    return;
+  }
+  const am = amortize(bal, apr, pay, 0), int = bal * apr / 100 / 12;
+  let h = '<h4>Amortization</h4>';
+  if (am.never) {
+    h += `<div class="warn">This payment doesn't cover the interest (${money(int)} a month), so the balance never goes down.</div>`;
+    el.innerHTML = h; return;
+  }
+  const ip = Math.min(100, int / pay * 100);
+  h += `<div style="font-size:14px">This month's ${money(pay)} payment:</div>
+    <div class="split-bar"><span class="i" style="width:${ip}%"></span><span class="p" style="width:${100 - ip}%"></span></div>
+    <div class="legend"><span class="neg">${money(int)} interest (${ip.toFixed(0)}%)</span><span class="pos">${money(pay - int)} principal</span></div>
+    <div class="stats" style="margin-top:12px">
+      <div><div class="k">Paid off</div><div class="v">${monYr(addMonths(am.months - 1))}</div></div>
+      <div><div class="k">Time left</div><div class="v">${span(am.months)}</div></div>
+      <div><div class="k">Interest left to pay</div><div class="v neg">${money(am.interest, true)}</div></div>
+      <div><div class="k">Total of payments left</div><div class="v">${money(bal + am.interest, true)}</div></div>`;
+  const orig = v('fOrig'), start = document.getElementById('fStart').value;
+  if (orig > 0 && start) {
+    const f = loanFacts({ balance: bal, rate: apr, minPay: pay, orig, start });
+    h += `<div><div class="k">Interest paid so far (est.)</div><div class="v neg">${money(f.intPaid, true)}</div></div>
+      <div><div class="k">Principal paid so far</div><div class="v pos">${money(Math.max(0, f.prinPaid), true)}</div></div>`;
+  }
+  h += '</div>';
+  // extra payment what-if
+  h += `<div class="extra"><span style="font-size:14px;white-space:nowrap">Pay extra $</span><input id="fExtra" inputmode="decimal" placeholder="0" value="${extraEl ? extraEl.value : ''}"><span style="font-size:14px">/mo</span></div>`;
+  if (extra > 0) {
+    const ax = amortize(bal, apr, pay, extra);
+    h += `<div style="font-size:14px;margin-top:8px">Paid off <b>${monYr(addMonths(ax.months - 1))}</b>, ${span(am.months - ax.months)} sooner, saving <b class="pos">${money(am.interest - ax.interest, true)}</b> in interest.</div>`;
+  }
+  // schedule (with extra applied if entered)
+  const sch = extra > 0 ? amortize(bal, apr, pay, extra) : am;
+  h += `<div class="seg" style="margin:14px 0 0"><button type="button" class="small ${showMonthly ? '' : 'on'}" data-m="0">By year</button><button type="button" class="small ${showMonthly ? 'on' : ''}" data-m="1">By month</button></div>`;
+  h += '<table class="sched"><tr><th>' + (showMonthly ? 'Month' : 'Year') + '</th><th>Interest</th><th>Principal</th><th>Balance</th></tr>';
+  const f0 = n => fmt0.format(n);
+  if (showMonthly) {
+    sch.rows.forEach((r, i) => { h += `<tr><td>${addMonths(i).toLocaleDateString('en-US', { month: 'short', year: '2-digit' })}</td><td>${f0(r.int)}</td><td>${f0(r.prin)}</td><td>${f0(r.bal)}</td></tr>`; });
+  } else {
+    const years = {};
+    sch.rows.forEach((r, i) => { const y = addMonths(i).getFullYear(); const o = years[y] || (years[y] = { int: 0, prin: 0, bal: 0 }); o.int += r.int; o.prin += r.prin; o.bal = r.bal; });
+    for (const [y, o] of Object.entries(years)) h += `<tr><td>${y}</td><td>${f0(o.int)}</td><td>${f0(o.prin)}</td><td>${f0(o.bal)}</td></tr>`;
+  }
+  h += `<tr><td><b>Total</b></td><td><b>${f0(sch.interest)}</b></td><td><b>${f0(bal)}</b></td><td></td></tr></table>`;
+  el.innerHTML = h;
+  if (S.settings.hide) el.innerHTML = '<h4>Amortization</h4><div class="muted">Hidden. Turn off "Hide amounts" in Settings to see it.</div>';
+}
+document.getElementById('amort').addEventListener('input', e => { if (e.target.id === 'fExtra') { const pos = e.target.selectionStart; renderAmort(); const x = document.getElementById('fExtra'); x.focus(); try { x.setSelectionRange(pos, pos); } catch (_) {} } });
+document.getElementById('amort').addEventListener('click', e => { const b = e.target.closest('button[data-m]'); if (b) { showMonthly = b.dataset.m === '1'; renderAmort(); } });
+['fBal', 'fRate', 'fMin', 'fOrig', 'fStart'].forEach(id => document.getElementById(id).addEventListener('input', renderAmort));
+
 function renderDebtStats() {
   const debts = S.accounts.filter(a => a.kind === 'debt' && a.balance > 0);
   const el = document.getElementById('debtStats');
@@ -360,6 +500,9 @@ function renderDebtStats() {
   const minPay = debts.reduce((s, a) => s + (a.minPay || 0), 0);
   const interestMo = rated.reduce((s, a) => s + a.balance * a.rate / 100 / 12, 0);
   const top = rated.slice().sort((p, q) => q.rate - p.rate)[0];
+  const facts = debts.map(loanFacts), known = facts.filter(f => f.payoff);
+  const intLeft = known.reduce((s, f) => s + f.am.interest, 0);
+  const free = known.length === debts.length && known.length ? known.reduce((m, f) => f.payoff > m ? f.payoff : m, known[0].payoff) : null;
   const t = totals();
   el.innerHTML = `
     <div><div class="k">Total owed</div><div class="v neg">${money(tot, true)}</div></div>
@@ -367,7 +510,9 @@ function renderDebtStats() {
     <div><div class="k">Monthly payments</div><div class="v">${minPay ? money(minPay) : '—'}</div></div>
     <div><div class="k">Interest / month</div><div class="v">${rated.length ? money(interestMo) : '—'}</div></div>
     <div><div class="k">Debt-to-asset ratio</div><div class="v">${t.a ? (tot / t.a * 100).toFixed(0) + '%' : '—'}</div></div>
-    <div><div class="k">Highest rate</div><div class="v" style="font-size:15px">${top ? esc(top.name) + ' · ' + top.rate + '%' : '—'}</div></div>`;
+    <div><div class="k">Highest rate</div><div class="v" style="font-size:15px">${top ? esc(top.name) + ' · ' + top.rate + '%' : '—'}</div></div>
+    <div><div class="k">Interest left to pay${known.length < debts.length && known.length ? ' (' + known.length + ' loans)' : ''}</div><div class="v neg">${known.length ? money(intLeft, true) : '—'}</div></div>
+    <div><div class="k">Debt-free by</div><div class="v">${free ? monYr(free) : '—'}</div></div>`;
 }
 
 function renderCats(k, id, total) {
@@ -392,6 +537,7 @@ function renderList(k, id, countId) {
     const info = catInfo(k, a.cat);
     const bits = [info[1]];
     if (k === 'debt' && a.rate) bits.push(a.rate + '% APR');
+    if (k === 'debt') { const f = loanFacts(a); if (f.payoff) bits.push('paid off ' + monYr(f.payoff)); }
     if (k === 'debt' && a.securedBy) { const t = S.accounts.find(x => x.id === a.securedBy); if (t) bits.push('on ' + t.name); }
     if (k === 'asset' && loansOn(a.id).length && !S.settings.hide) bits.push('equity ' + fmt0.format(equityOf(a).equity));
     if (a.updated) bits.push('updated ' + new Date(a.updated).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
@@ -408,10 +554,12 @@ function setKind(k) {
   document.getElementById('kDebt').className = k === 'debt' ? 'on' : '';
   document.getElementById('fCat').innerHTML = CATS[k].map(c => `<option value="${c[0]}">${c[2]} ${c[1]}</option>`).join('');
   document.getElementById('debtFields').classList.toggle('hidden', k !== 'debt');
+  document.getElementById('loanFields').classList.toggle('hidden', k !== 'debt');
   document.getElementById('securedWrap').classList.toggle('hidden', k !== 'debt');
   document.getElementById('fSecured').innerHTML = '<option value="">Nothing (unsecured)</option>' +
     S.accounts.filter(a => a.kind === 'asset').map(a => `<option value="${a.id}">${catInfo('asset', a.cat)[2]} ${esc(a.name)}</option>`).join('');
   document.getElementById('fBalLabel').textContent = k === 'debt' ? 'Amount owed' : 'Current value';
+  renderAmort();
 }
 function openSheet(id) {
   editingId = id || null;
@@ -423,6 +571,11 @@ function openSheet(id) {
   document.getElementById('fBal').value = a ? a.balance : '';
   document.getElementById('fRate').value = a && a.rate ? a.rate : '';
   document.getElementById('fMin').value = a && a.minPay ? a.minPay : '';
+  document.getElementById('fOrig').value = a && a.orig ? a.orig : '';
+  document.getElementById('fStart').value = a && a.start ? a.start : '';
+  const ex = document.getElementById('fExtra'); if (ex) ex.value = '';
+  showMonthly = false;
+  renderAmort();
   document.getElementById('fNote').value = a && a.note ? a.note : '';
   document.getElementById('fSecured').value = a && a.securedBy && S.accounts.some(x => x.id === a.securedBy) ? a.securedBy : '';
   document.getElementById('delBtn').classList.toggle('hidden', !a);
@@ -444,6 +597,8 @@ function saveSheet() {
     name, kind, cat: document.getElementById('fCat').value, balance: round(Math.abs(bal)),
     rate: kind === 'debt' && !isNaN(rate) ? rate : 0, minPay: kind === 'debt' && !isNaN(minPay) ? round(minPay) : 0,
     securedBy: kind === 'debt' ? document.getElementById('fSecured').value : '',
+    orig: kind === 'debt' && parseNum(document.getElementById('fOrig').value) > 0 ? round(parseNum(document.getElementById('fOrig').value)) : 0,
+    start: kind === 'debt' ? document.getElementById('fStart').value : '',
     note: document.getElementById('fNote').value.trim(), updated: Date.now()
   };
   if (editingId) Object.assign(S.accounts.find(x => x.id === editingId), rec);
@@ -484,6 +639,7 @@ document.getElementById('delBtn').onclick = () => {
 ['assetList', 'debtList'].forEach(id => document.getElementById(id).onclick = e => {
   const r = e.target.closest('.row'); if (r) openSheet(r.dataset.id);
 });
+document.getElementById('loanInterest').onclick = e => { const r = e.target.closest('.loan[data-id]'); if (r) openSheet(r.dataset.id); };
 document.getElementById('equity').onclick = e => { const r = e.target.closest('.eq[data-id]'); if (r) openSheet(r.dataset.id); };
 document.querySelectorAll('#range button').forEach(b => b.onclick = () => {
   range = +b.dataset.r;
