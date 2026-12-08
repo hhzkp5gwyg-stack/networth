@@ -87,6 +87,16 @@
   .setting:first-child { border-top: 0; }
   .note { font-size: 13px; color: var(--muted); margin: 8px 4px; }
   .hidden { display: none !important; }
+  .pick { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); cursor: pointer; }
+  .pick:first-child { border-top: 0; }
+  .pick .box { width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--line); display: grid; place-items: center; color: #fff; font-size: 15px; font-weight: 700; flex: none; }
+  .pick.on .box { background: var(--accent); border-color: var(--accent); }
+  .pick .amt { margin-left: auto; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .grp { padding: 12px 0; border-top: 1px solid var(--line); }
+  .grp:first-child { border-top: 0; padding-top: 0; } .grp:last-child { padding-bottom: 0; }
+  .grp .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .grp .nm { font-weight: 650; } .grp .val { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .grp .sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
   #amort { margin-top: 16px; background: var(--card2); border-radius: 14px; padding: 14px; }
   #amort h4 { margin: 0 0 10px; font-size: 15px; }
   #amort .stats { margin-bottom: 4px; }
@@ -155,6 +165,9 @@
     <h2>Debt summary</h2>
     <div class="card"><div class="stats" id="debtStats"></div></div>
 
+    <h2>Groups</h2>
+    <div class="card" id="groups"></div>
+
     <h2>Assets by category</h2>
     <div class="card" id="assetCats"></div>
 
@@ -183,6 +196,10 @@
     </div>
     <input type="file" id="importFile" accept="application/json,.json" class="hidden">
     <p class="note">Everything is stored only on this iPhone, in this app. Nothing is sent anywhere. Export a backup now and then (save it to Files or iCloud Drive) in case you delete the app or change phones.</p>
+    <h2>Asset groups</h2>
+    <div class="list" id="groupList"></div>
+    <button id="addGroupBtn" style="width:100%;margin-top:10px">+ Add a group</button>
+    <p class="note">A group adds up assets from the categories you pick, such as checking plus brokerage as non-retirement liquidity.</p>
     <h2>Danger zone</h2>
     <button class="danger" id="wipeBtn" style="width:100%">Erase all data</button>
   </section>
@@ -231,13 +248,26 @@
   <button class="danger hidden" id="delBtn" type="button" style="width:100%;margin-top:10px">Delete account</button>
 </div>
 
+<div class="sheet" id="gsheet">
+  <h3 id="gTitle">Group</h3>
+  <label for="gName">Group name</label>
+  <input id="gName" placeholder="e.g. Non-retirement liquidity" autocomplete="off">
+  <label>Asset categories in this group</label>
+  <div class="list" id="gCats"></div>
+  <div class="actions">
+    <button id="gCancel" type="button">Cancel</button>
+    <button class="primary" id="gSave" type="button">Save</button>
+  </div>
+  <button class="danger hidden" id="gDel" type="button" style="width:100%;margin-top:10px">Delete group</button>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
 const KEY = 'networth.v1';
 const CATS = {
-  asset: [['cash','Cash & checking','💵'],['savings','Savings','🏦'],['invest','Investments','📈'],['retire','Retirement (401k/IRA)','🧓'],
-          ['realestate','Real estate','🏠'],['vehicle','Vehicles','🚗'],['crypto','Crypto','🪙'],['business','Business / practice','🦷'],['other','Other asset','📦']],
+  asset: [['cash','Cash & checking','💵'],['savings','Savings','🏦'],['invest','Investments / brokerage','📈'],['retire','Retirement (401k/IRA)','🧓'],
+          ['realestate','Real estate','🏠'],['vehicle','Vehicles','🚗'],['kids','Child’s future (529 / custodial)','🧒'],['crypto','Crypto','🪙'],['business','Business / practice','🦷'],['other','Other asset','📦']],
   debt:  [['mortgage','Mortgage','🏠'],['heloc','Home equity / HELOC','🔑'],['card','Credit card','💳'],['auto','Auto loan','🚗'],
           ['student','Student loan','🎓'],['business','Business / practice loan','💼'],['equipment','Equipment loan / lease','🛠️'],['personal','Personal loan','🤝'],['medical','Medical','🩺'],['tax','Taxes owed','🧾'],['other','Other debt','📄']]
 };
@@ -246,9 +276,11 @@ const COLORS = ['#4da3ff','#34c58a','#f5b942','#b083ff','#ff8a5c','#3cc8d8','#ff
 let S = load();
 let editingId = null, kind = 'asset', range = 0;
 
+function DEFAULT_GROUPS() { return [{ id: 'liq', name: 'Non-retirement liquidity', cats: ['cash', 'savings', 'invest'] }]; }
+function withGroups(s) { if (!s.settings) s.settings = { hide: false }; if (!Array.isArray(s.settings.groups)) s.settings.groups = DEFAULT_GROUPS(); return s; }
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.accounts) return s; } catch (e) {}
-  return { accounts: [], history: {}, settings: { hide: false } };
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.accounts) return withGroups(s); } catch (e) {}
+  return withGroups({ accounts: [], history: {}, settings: { hide: false } });
 }
 function save() {
   recordToday();
@@ -309,6 +341,7 @@ function render() {
   renderEquity();
   renderLoanInterest();
   renderDebtStats();
+  renderGroups(t.a);
   renderCats('asset', 'assetCats', t.a);
   renderCats('debt', 'debtCats', t.d);
   renderList('asset', 'assetList', 'aCount');
@@ -515,6 +548,74 @@ function renderDebtStats() {
     <div><div class="k">Debt-free by</div><div class="v">${free ? monYr(free) : '—'}</div></div>`;
 }
 
+function catTotals() {
+  const by = {};
+  for (const a of S.accounts) if (a.kind === 'asset') by[a.cat] = (by[a.cat] || 0) + a.balance;
+  return by;
+}
+function renderGroups(totalA) {
+  const el = document.getElementById('groups'), by = catTotals(), gs = S.settings.groups;
+  if (!gs.length) { el.innerHTML = '<div class="muted">No groups. Add one in Settings.</div>'; }
+  else el.innerHTML = gs.map(g => {
+    const sum = g.cats.reduce((t, c) => t + (by[c] || 0), 0), pct = totalA ? sum / totalA * 100 : 0;
+    const parts = g.cats.filter(c => by[c] > 0).map(c => catInfo('asset', c)[1] + ' ' + money(by[c], true));
+    const accts = S.accounts.filter(a => a.kind === 'asset' && g.cats.includes(a.cat)).length;
+    return `<div class="grp"><div class="top"><span class="nm">${esc(g.name)}</span><span class="val">${money(sum, true)}</span></div>
+      <div class="bar"><span style="width:${pct}%;background:var(--accent)"></span></div>
+      <div class="sub">${S.settings.hide ? '' : pct.toFixed(0) + '% of assets · '}${accts} account${accts === 1 ? '' : 's'}${parts.length ? ' · ' + esc(parts.join(', ')) : ''}</div></div>`;
+  }).join('');
+  // settings list
+  const gl = document.getElementById('groupList');
+  gl.innerHTML = gs.length ? gs.map(g => `<div class="row" data-g="${g.id}"><div class="main"><div class="name">${esc(g.name)}</div>
+      <div class="sub">${esc(g.cats.map(c => catInfo('asset', c)[1]).join(', ') || 'no categories')}</div></div><div class="amt">${money(g.cats.reduce((t, c) => t + (by[c] || 0), 0), true)}</div></div>`).join('')
+    : '<div class="empty">No groups yet.</div>';
+}
+
+// group editor
+let editingGroup = null, gPicked = [];
+function drawGroupCats() {
+  const by = catTotals();
+  document.getElementById('gCats').innerHTML = CATS.asset.map(c => `<div class="pick ${gPicked.includes(c[0]) ? 'on' : ''}" data-c="${c[0]}">
+    <span class="box">${gPicked.includes(c[0]) ? '✓' : ''}</span><span>${c[2]} ${c[1]}</span><span class="amt">${by[c[0]] ? money(by[c[0]], true) : ''}</span></div>`).join('');
+}
+function openGroup(id) {
+  const g = id ? S.settings.groups.find(x => x.id === id) : null;
+  editingGroup = g ? g.id : null; gPicked = g ? g.cats.slice() : [];
+  document.getElementById('gTitle').textContent = g ? 'Edit group' : 'New group';
+  document.getElementById('gName').value = g ? g.name : '';
+  document.getElementById('gDel').classList.toggle('hidden', !g);
+  drawGroupCats();
+  document.getElementById('sheetBg').style.display = 'block';
+  requestAnimationFrame(() => document.getElementById('gsheet').classList.add('open'));
+}
+function closeGroup() {
+  document.getElementById('gsheet').classList.remove('open');
+  document.getElementById('sheetBg').style.display = 'none';
+  document.activeElement && document.activeElement.blur();
+}
+document.getElementById('gCats').onclick = e => {
+  const r = e.target.closest('.pick'); if (!r) return;
+  const c = r.dataset.c; gPicked = gPicked.includes(c) ? gPicked.filter(x => x !== c) : gPicked.concat(c); drawGroupCats();
+};
+document.getElementById('gCancel').onclick = closeGroup;
+document.getElementById('gSave').onclick = () => {
+  const name = document.getElementById('gName').value.trim();
+  if (!name) return toast('Give the group a name');
+  if (!gPicked.length) return toast('Pick at least one category');
+  const cats = CATS.asset.map(c => c[0]).filter(c => gPicked.includes(c));
+  if (editingGroup) Object.assign(S.settings.groups.find(x => x.id === editingGroup), { name, cats });
+  else S.settings.groups.push({ id: 'g' + Date.now().toString(36), name, cats });
+  save(); closeGroup(); toast('Group saved');
+};
+document.getElementById('gDel').onclick = () => {
+  const g = S.settings.groups.find(x => x.id === editingGroup);
+  if (g && confirm(`Delete the group "${g.name}"? Your accounts are not changed.`)) {
+    S.settings.groups = S.settings.groups.filter(x => x.id !== editingGroup); save(); closeGroup(); toast('Group deleted');
+  }
+};
+document.getElementById('addGroupBtn').onclick = () => openGroup();
+document.getElementById('groupList').onclick = e => { const r = e.target.closest('.row[data-g]'); if (r) openGroup(r.dataset.g); };
+
 function renderCats(k, id, total) {
   const el = document.getElementById(id);
   const by = {};
@@ -626,7 +727,7 @@ document.getElementById('fab').onclick = () => openSheet();
 document.getElementById('kAsset').onclick = () => setKind('asset');
 document.getElementById('kDebt').onclick = () => setKind('debt');
 document.getElementById('cancelBtn').onclick = closeSheet;
-document.getElementById('sheetBg').onclick = closeSheet;
+document.getElementById('sheetBg').onclick = () => { closeSheet(); closeGroup(); };
 document.getElementById('saveBtn').onclick = saveSheet;
 document.getElementById('delBtn').onclick = () => {
   const a = S.accounts.find(x => x.id === editingId);
@@ -667,7 +768,7 @@ document.getElementById('importFile').onchange = e => {
       const d = JSON.parse(r.result);
       if (!d || !Array.isArray(d.accounts)) throw 0;
       if (!confirm(`Replace everything with this backup (${d.accounts.length} accounts)?`)) return;
-      S = { accounts: d.accounts, history: d.history || {}, settings: d.settings || { hide: false } };
+      S = withGroups({ accounts: d.accounts, history: d.history || {}, settings: d.settings || { hide: false } });
       save(); toast('Backup restored');
     } catch (err) { toast("That file isn't a Net Worth backup"); }
   };
@@ -675,7 +776,7 @@ document.getElementById('importFile').onchange = e => {
 };
 document.getElementById('wipeBtn').onclick = () => {
   if (confirm('Erase all accounts and history from this phone? This cannot be undone unless you have a backup.')) {
-    S = { accounts: [], history: {}, settings: { hide: false } }; localStorage.removeItem(KEY); render(); toast('Erased');
+    S = withGroups({ accounts: [], history: {}, settings: { hide: false } }); localStorage.removeItem(KEY); render(); toast('Erased');
   }
 };
 
