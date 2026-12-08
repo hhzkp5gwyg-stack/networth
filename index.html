@@ -143,6 +143,25 @@
   .eq .bar { height: 10px; display: flex; }
   .eq .bar .own { background: var(--green); border-radius: 0; }
   .eq .bar .owe { background: var(--red); opacity: .75; border-radius: 0; }
+  .mix { display: flex; align-items: center; gap: 16px; }
+  .mix svg { width: 132px; height: 132px; flex: none; }
+  .mix .leg { flex: 1; min-width: 0; font-size: 13px; }
+  .mix .leg div { display: flex; align-items: center; gap: 7px; padding: 3px 0; }
+  .mix .leg .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .mix .leg .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mix .leg .p { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+  .gmini { padding: 12px 12px 12px 14px; cursor: pointer; position: relative; overflow: hidden; }
+  .gmini .nm { font-size: 14px; font-weight: 650; line-height: 1.25; }
+  .gmini .val { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 4px; letter-spacing: -0.02em; }
+  .gmini .sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .stripe { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; }
+  .acard.gtile { position: relative; overflow: hidden; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+  .swatches span { width: 32px; height: 32px; border-radius: 16px; cursor: pointer; border: 3px solid transparent; }
+  .swatches span.on { border-color: var(--text); }
+  .chartleg { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .chartleg i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
   .toast { position: fixed; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--text); color: var(--bg);
     padding: 10px 16px; border-radius: 20px; font-size: 14px; font-weight: 600; z-index: 20; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
@@ -164,6 +183,11 @@
         <div><div class="k">Debts</div><div class="v neg" id="totD">$0</div></div>
       </div>
     </div>
+    </div>
+
+    <div class="tile" data-k="sec:mix">
+    <h2>Asset mix</h2>
+    <div class="card" id="mix"></div>
     </div>
 
     <div class="tile" data-k="sec:trend">
@@ -299,6 +323,10 @@
   <h3 id="gTitle">Group</h3>
   <label for="gName">Group name</label>
   <input id="gName" placeholder="e.g. Non-retirement liquidity" autocomplete="off">
+  <label for="gIcon">Emoji (optional)</label>
+  <input id="gIcon" placeholder="e.g. 🏦" autocomplete="off" maxlength="8" style="width:90px;text-align:center">
+  <label>Color</label>
+  <div class="swatches" id="gColors"></div>
   <label>Whole categories in this group</label>
   <div class="list" id="gCats"></div>
   <label>Or pick single accounts</label>
@@ -327,7 +355,21 @@ let S = load();
 let editingId = null, kind = 'asset', range = 0;
 
 function DEFAULT_GROUPS() { return [{ id: 'liq', name: 'Non-retirement liquidity', cats: ['cash', 'savings', 'invest'] }]; }
-function withGroups(s) { if (!s.settings) s.settings = { hide: false }; if (!Array.isArray(s.settings.groups)) s.settings.groups = DEFAULT_GROUPS(); return s; }
+function withGroups(s) {
+  if (!s.settings) s.settings = { hide: false };
+  if (!Array.isArray(s.settings.groups)) s.settings.groups = DEFAULT_GROUPS();
+  // Dec 2026: new Asset mix section goes under net worth on layouts saved before it existed.
+  if (!s.settings.mixAdded) {
+    const L = s.settings.layout;
+    if (Array.isArray(L) && !L.includes('sec:mix')) { const at = L.indexOf('sec:hero'); L.splice(at < 0 ? 0 : at + 1, 0, 'sec:mix'); }
+    s.settings.mixAdded = true;
+  }
+  return s;
+}
+const GCOLORS = ['#4da3ff', '#34c58a', '#f5b942', '#b083ff', '#ff8a5c', '#3cc8d8', '#ff6b9e', '#9bc45a', '#8ea0b3'];
+const CATCOLOR = { cash: '#4da3ff', savings: '#3cc8d8', invest: '#b083ff', retire: '#f5b942', realestate: '#34c58a', vehicle: '#ff8a5c',
+  kids: '#ff6b9e', crypto: '#9bc45a', business: '#e0c068', other: '#8ea0b3' };
+function pctTxt(v) { return v > 0 && v < 9.95 ? v.toFixed(1) + '%' : v.toFixed(0) + '%'; }
 function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.accounts) return withGroups(s); } catch (e) {}
   return withGroups({ accounts: [], history: {}, settings: { hide: false } });
@@ -382,12 +424,14 @@ function render() {
   for (const d of days) { if (d <= cut) base = d; }
   if (!base && days.length > 1) base = days[0];
   if (base && base !== today() && !S.settings.hide) {
-    const h = S.history[base], diff = t.n - (h.a - h.d);
-    ch.textContent = (diff >= 0 ? '▲ ' : '▼ ') + fmt0.format(Math.abs(diff)) + ' since ' + new Date(base + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    const h = S.history[base], was = h.a - h.d, diff = t.n - was;
+    const pc = was ? ' (' + (diff >= 0 ? '+' : '−') + Math.abs(diff / Math.abs(was) * 100).toFixed(1) + '%)' : '';
+    ch.textContent = (diff >= 0 ? '▲ ' : '▼ ') + fmt0.format(Math.abs(diff)) + pc + ' since ' + new Date(base + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     ch.className = 'change ' + (diff >= 0 ? 'pos' : 'neg');
   } else { ch.textContent = S.accounts.length ? 'Your history builds as you update balances.' : 'Tap + to add your first account.'; ch.className = 'change muted'; }
 
   renderChart(days);
+  renderMix(t.a);
   renderEquity();
   renderLoanInterest();
   renderDebtStats();
@@ -403,19 +447,20 @@ function render() {
 
 function renderChart(days) {
   const el = document.getElementById('chart');
-  let pts = days.map(d => ({ d, v: S.history[d].a - S.history[d].d }));
+  let pts = days.map(d => ({ d, a: S.history[d].a, b: S.history[d].d, v: S.history[d].a - S.history[d].d }));
   if (range) { const c = new Date(); c.setDate(c.getDate() - range); const cs = c.toISOString().slice(0, 10); pts = pts.filter(p => p.d >= cs); }
   if (pts.length < 2) { el.innerHTML = '<div class="empty">The chart appears after balances are recorded on two different days.</div>'; return; }
-  const W = 340, H = 170, L = 46, R = 8, T = 10, B = 22;
+  const W = 340, H = 190, L = 46, R = 8, T = 10, B = 22;
   const t0 = new Date(pts[0].d).getTime(), t1 = new Date(pts[pts.length - 1].d).getTime();
-  let lo = Math.min(...pts.map(p => p.v)), hi = Math.max(...pts.map(p => p.v));
+  const all = pts.flatMap(p => [p.a, p.b, p.v]);
+  let lo = Math.min(0, ...all), hi = Math.max(...all);
   if (lo === hi) { lo -= 1; hi += 1; }
-  const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
+  hi += (hi - lo) * 0.06;
   const x = d => L + (W - L - R) * ((new Date(d).getTime() - t0) / Math.max(1, t1 - t0));
   const y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
-  const line = pts.map((p, i) => (i ? 'L' : 'M') + x(p.d).toFixed(1) + ' ' + y(p.v).toFixed(1)).join(' ');
-  const area = line + ` L${x(pts[pts.length - 1].d).toFixed(1)} ${H - B} L${L} ${H - B} Z`;
-  const up = pts[pts.length - 1].v >= pts[0].v, col = up ? 'var(--green)' : 'var(--red)';
+  const path = key => pts.map((p, i) => (i ? 'L' : 'M') + x(p.d).toFixed(1) + ' ' + y(p[key]).toFixed(1)).join(' ');
+  const nw = path('v');
+  const area = nw + ` L${x(pts[pts.length - 1].d).toFixed(1)} ${y(Math.max(lo, 0)).toFixed(1)} L${L} ${y(Math.max(lo, 0)).toFixed(1)} Z`;
   let grid = '';
   for (let i = 0; i <= 3; i++) {
     const v = lo + (hi - lo) * i / 3, yy = y(v).toFixed(1);
@@ -426,9 +471,31 @@ function renderChart(days) {
   grid += `<text x="${L}" y="${H - 5}" font-size="10" fill="var(--muted)">${lab(pts[0].d)}</text>`;
   grid += `<text x="${W - R}" y="${H - 5}" font-size="10" fill="var(--muted)" text-anchor="end">${lab(pts[pts.length - 1].d)}</text>`;
   const last = pts[pts.length - 1];
-  el.innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}
-    <path d="${area}" fill="${col}" opacity=".12"/><path d="${line}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/>
-    <circle cx="${x(last.d)}" cy="${y(last.v)}" r="3.5" fill="${col}"/></svg>`;
+  el.innerHTML = `<svg class="chart" style="height:${H}px" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}
+    <path d="${path('a')}" fill="none" stroke="var(--green)" stroke-width="1.6" opacity=".85"/>
+    <path d="${path('b')}" fill="none" stroke="var(--red)" stroke-width="1.6" opacity=".85"/>
+    <path d="${area}" fill="var(--accent)" opacity=".12"/><path d="${nw}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linejoin="round"/>
+    <circle cx="${x(last.d)}" cy="${y(last.v)}" r="3.5" fill="var(--accent)"/></svg>
+    <div class="chartleg"><span><i style="background:var(--accent)"></i>Net worth</span><span><i style="background:var(--green)"></i>Assets</span><span><i style="background:var(--red)"></i>Debts</span></div>`;
+}
+
+function renderMix(total) {
+  const el = document.getElementById('mix');
+  const by = catTotals(), rows = Object.entries(by).filter(e => e[1] > 0).sort((p, q) => q[1] - p[1]);
+  if (!rows.length || !total) { el.innerHTML = '<div class="muted">Add assets to see how they split up.</div>'; return; }
+  const R = 52, C = 2 * Math.PI * R;
+  let off = 0, arcs = '';
+  for (const [c, v] of rows) {
+    const len = v / total * C;
+    arcs += `<circle cx="66" cy="66" r="${R}" fill="none" stroke="${CATCOLOR[c] || '#8ea0b3'}" stroke-width="22"
+      stroke-dasharray="${Math.max(0, len - (rows.length > 1 ? 1.5 : 0)).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 66 66)"/>`;
+    off += len;
+  }
+  const mid = S.settings.hide ? '' : `<text x="66" y="63" text-anchor="middle" font-size="11" fill="var(--muted)">Assets</text>
+    <text x="66" y="80" text-anchor="middle" font-size="16" font-weight="700" fill="var(--text)">${short(total)}</text>`;
+  el.innerHTML = `<div class="mix"><svg viewBox="0 0 132 132">${arcs}${mid}</svg><div class="leg">` +
+    rows.map(([c, v]) => `<div><span class="sw" style="background:${CATCOLOR[c] || '#8ea0b3'}"></span><span class="n">${catInfo('asset', c)[1].replace(/ \(.*\)/, '')}</span><span class="p">${pctTxt(v / total * 100)}</span></div>`).join('') +
+    '</div></div>';
 }
 
 function loansOn(assetId) {
@@ -622,9 +689,9 @@ function renderGroups(totalA) {
   else el.innerHTML = gs.map(g => {
     const m = groupMembers(g), sum = m.reduce((t, a) => t + a.balance, 0), pct = totalA ? sum / totalA * 100 : 0;
     const names = m.slice(0, 4).map(a => a.name).join(', ') + (m.length > 4 ? ', …' : '');
-    return `<div class="grp"><div class="top"><span class="nm">${esc(g.name)}</span><span class="val">${money(sum, true)}</span></div>
-      <div class="bar"><span style="width:${pct}%;background:var(--accent)"></span></div>
-      <div class="sub">${S.settings.hide ? '' : pct.toFixed(0) + '% of assets · '}${m.length} account${m.length === 1 ? '' : 's'}${m.length ? ' · ' + esc(names) : ''}</div></div>`;
+    return `<div class="grp"><div class="top"><span class="nm">${g.icon ? esc(g.icon) + ' ' : ''}${esc(g.name)}</span><span class="val">${money(sum, true)}</span></div>
+      <div class="bar"><span style="width:${pct}%;background:${g.color || 'var(--accent)'}"></span></div>
+      <div class="sub">${S.settings.hide ? '' : pctTxt(pct) + ' of assets · '}${m.length} account${m.length === 1 ? '' : 's'}${m.length ? ' · ' + esc(names) : ''}</div></div>`;
   }).join('');
   // settings list
   const gl = document.getElementById('groupList');
@@ -634,7 +701,8 @@ function renderGroups(totalA) {
 }
 
 // group editor
-let editingGroup = null, gPicked = [], gAccts = [], gShow = false;
+let editingGroup = null, gPicked = [], gAccts = [], gShow = false, gColor = GCOLORS[0];
+function drawColors() { document.getElementById('gColors').innerHTML = GCOLORS.map(c => `<span data-col="${c}" class="${c === gColor ? 'on' : ''}" style="background:${c}"></span>`).join(''); }
 function drawShow() { const r = document.getElementById('gShow'); r.classList.toggle('on', gShow); r.querySelector('.box').textContent = gShow ? '✓' : ''; }
 function drawGroupCats() {
   const by = catTotals();
@@ -654,6 +722,8 @@ function openGroup(id) {
   document.getElementById('gName').value = g ? g.name : '';
   document.getElementById('gDel').classList.toggle('hidden', !g);
   gShow = !!(g && layout().includes('grp:' + g.id)); drawShow();
+  gColor = g && g.color ? g.color : GCOLORS[S.settings.groups.length % GCOLORS.length]; drawColors();
+  document.getElementById('gIcon').value = g && g.icon ? g.icon : '';
   drawGroupCats();
   document.getElementById('sheetBg').style.display = 'block';
   requestAnimationFrame(() => document.getElementById('gsheet').classList.add('open'));
@@ -671,6 +741,7 @@ document.getElementById('gAccts').onclick = e => {
   const r = e.target.closest('.pick'); if (!r || r.classList.contains('via')) return;
   const id = r.dataset.a; gAccts = gAccts.includes(id) ? gAccts.filter(x => x !== id) : gAccts.concat(id); drawGroupCats();
 };
+document.getElementById('gColors').onclick = e => { const c = e.target.dataset.col; if (c) { gColor = c; drawColors(); } };
 document.getElementById('gShow').onclick = () => { gShow = !gShow; drawShow(); };
 document.getElementById('gCancel').onclick = closeGroup;
 document.getElementById('gSave').onclick = () => {
@@ -680,8 +751,9 @@ document.getElementById('gSave').onclick = () => {
   const accts = gAccts.filter(id => S.accounts.some(a => a.id === id && a.kind === 'asset' && !cats.includes(a.cat)));
   if (!cats.length && !accts.length) return toast('Pick a category or an account');
   let gid = editingGroup;
-  if (gid) Object.assign(S.settings.groups.find(x => x.id === gid), { name, cats, accts });
-  else { gid = 'g' + Date.now().toString(36); S.settings.groups.push({ id: gid, name, cats, accts }); }
+  const color = gColor, icon = document.getElementById('gIcon').value.trim();
+  if (gid) Object.assign(S.settings.groups.find(x => x.id === gid), { name, cats, accts, color, icon });
+  else { gid = 'g' + Date.now().toString(36); S.settings.groups.push({ id: gid, name, cats, accts, color, icon }); }
   const L = layout(), k = 'grp:' + gid;
   if (gShow && !L.includes(k)) { const at = L.indexOf('sec:hero'); L.splice(at < 0 ? 0 : at + 1, 0, k); }
   S.settings.layout = gShow ? L : L.filter(x => x !== k);
@@ -697,7 +769,7 @@ document.getElementById('addGroupBtn').onclick = () => openGroup();
 document.getElementById('groupList').onclick = e => { const r = e.target.closest('.row[data-g]'); if (r) openGroup(r.dataset.g); };
 
 // ---- customizable Overview ----
-const SECTIONS = [['sec:hero', 'Net worth'], ['sec:trend', 'Trend chart'], ['sec:equity', 'Equity'], ['sec:interest', 'Interest on your loans'],
+const SECTIONS = [['sec:hero', 'Net worth'], ['sec:mix', 'Asset mix'], ['sec:trend', 'Trend chart'], ['sec:equity', 'Equity'], ['sec:interest', 'Interest on your loans'],
   ['sec:debt', 'Debt summary'], ['sec:groups', 'All groups'], ['sec:acats', 'Assets by category'], ['sec:dcats', 'Debts by category']];
 function defaultLayout() { return SECTIONS.map(x => x[0]); }
 function layout() {
@@ -738,17 +810,33 @@ function acctTile(a) {
 function groupTile(g) {
   const accts = groupMembers(g);
   const sum = accts.reduce((t, a) => t + a.balance, 0), ta = totals().a;
-  const shut = (S.settings.collapsed || []).includes(g.id);
-  return `<div class="card acard"><div class="top" data-fold="${g.id}" style="cursor:pointer"><span class="nm"><span class="muted" style="display:inline-block;width:16px">${shut ? '▸' : '▾'}</span>${esc(g.name)}</span><span class="val">${money(sum, true)}</span></div>
-    <div class="sub">${S.settings.hide || !ta ? '' : (sum / ta * 100).toFixed(0) + '% of assets · '}${accts.length} account${accts.length === 1 ? '' : 's'}${shut ? ' · tap to show' : ''}</div>
-    ${shut ? '' : accts.map(a => `<div class="line" data-open="${a.id}" style="cursor:pointer"><span>${catInfo('asset', a.cat)[2]} ${esc(a.name)}</span><span>${money(a.balance, true)}</span></div>`).join('')}</div>`;
+  const pct = S.settings.hide || !ta ? '' : pctTxt(sum / ta * 100) + ' of assets · ';
+  const nm = (g.icon ? esc(g.icon) + ' ' : '') + esc(g.name), stripe = `<span class="stripe" style="background:${g.color || 'var(--accent)'}"></span>`;
+  return `<div class="card acard gtile">${stripe}<div class="top" data-fold="${g.id}" style="cursor:pointer"><span class="nm"><span class="muted" style="display:inline-block;width:16px">▾</span>${nm}</span><span class="val">${money(sum, true)}</span></div>
+    <div class="sub">${pct}${accts.length} account${accts.length === 1 ? '' : 's'}</div>
+    ${accts.map(a => `<div class="line" data-open="${a.id}" style="cursor:pointer"><span>${catInfo('asset', a.cat)[2]} ${esc(a.name)}</span><span>${money(a.balance, true)}</span></div>`).join('')}</div>`;
+}
+function groupMini(g) {
+  const accts = groupMembers(g), sum = accts.reduce((t, a) => t + a.balance, 0), ta = totals().a;
+  return `<div class="card gmini" data-fold="${g.id}"><span class="stripe" style="background:${g.color || 'var(--accent)'}"></span>
+    <div class="nm">${g.icon ? esc(g.icon) + ' ' : ''}${esc(g.name)}</div><div class="val">${money(sum, true)}</div>
+    <div class="sub">${S.settings.hide || !ta ? '' : pctTxt(sum / ta * 100) + ' · '}${accts.length} acct${accts.length === 1 ? '' : 's'} ▸</div></div>`;
 }
 function renderLayout() {
   const L = layout(), wrap = document.getElementById('tiles');
   wrap.querySelectorAll('.tile.dyn').forEach(n => n.remove());
   wrap.querySelectorAll('.tile').forEach(n => n.classList.add('hidden'));
+  const shut = S.settings.collapsed || [];
+  let grid = null;
   for (const k of L) {
     let node;
+    const gid = k.startsWith('grp:') ? k.slice(4) : null;
+    if (gid && shut.includes(gid)) {
+      if (!grid) { grid = document.createElement('div'); grid.className = 'tile dyn tgrid'; wrap.appendChild(grid); }
+      const cell = document.createElement('div'); cell.innerHTML = groupMini(S.settings.groups.find(g => g.id === gid));
+      grid.appendChild(cell.firstElementChild); continue;
+    }
+    grid = null;
     if (k.startsWith('sec:')) { node = wrap.querySelector(`.tile[data-k="${k}"]`); node.classList.remove('hidden'); }
     else {
       node = document.createElement('div'); node.className = 'tile dyn'; node.dataset.k = k;
@@ -802,8 +890,8 @@ function renderCats(k, id, total) {
   if (!rows.length) { el.innerHTML = `<div class="muted">No ${k === 'asset' ? 'assets' : 'debts'} yet.</div>`; return; }
   el.innerHTML = rows.map(([c, v], i) => {
     const info = catInfo(k, c), pct = total ? v / total * 100 : 0;
-    return `<div class="cat"><div class="top"><span>${info[2]} ${info[1]}</span><span><b>${money(v, true)}</b> <span class="muted">${pct.toFixed(0)}%</span></span></div>
-      <div class="bar"><span style="width:${pct}%;background:${COLORS[i % COLORS.length]}"></span></div></div>`;
+    return `<div class="cat"><div class="top"><span>${info[2]} ${info[1]}</span><span><b>${money(v, true)}</b> <span class="muted">${pctTxt(pct)}</span></span></div>
+      <div class="bar"><span style="width:${pct}%;background:${k === 'asset' ? CATCOLOR[c] || COLORS[i % COLORS.length] : COLORS[i % COLORS.length]}"></span></div></div>`;
   }).join('');
 }
 
