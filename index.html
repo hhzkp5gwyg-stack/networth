@@ -162,6 +162,18 @@
   .swatches span.on { border-color: var(--text); }
   .chartleg { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .chartleg i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+  .ihead { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; }
+  .ihead button { padding: 8px 14px; font-size: 18px; }
+  .ihead .yr { font-size: 20px; font-weight: 700; }
+  .row.blank .name, .row.blank .amt { color: var(--muted); font-weight: 500; }
+  .hlist { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .hlist div { display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); }
+  .hlist div span:last-child { text-align: right; }
+  .hlist small { color: var(--muted); margin-left: 6px; }
+  svg.spark { width: 100%; height: 90px; display: block; margin: 6px 0 4px; }
+  .maprow { padding: 12px 16px; border-top: 1px solid var(--line); }
+  .maprow:first-child { border-top: 0; }
+  .maprow .sub { font-size: 13px; color: var(--muted); margin: 2px 0 8px; }
   .toast { position: fixed; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--text); color: var(--bg);
     padding: 10px 16px; border-radius: 20px; font-size: 14px; font-weight: 600; z-index: 20; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
@@ -248,6 +260,24 @@
     <p class="note">Tap an account to update its balance. Each change is saved to your net worth history. Accounts marked "update" haven't been saved yet this month; save one even if its balance didn't change.</p>
   </section>
 
+  <!-- INCOME -->
+  <section id="view-income" class="hidden">
+    <h1>Income</h1>
+    <div class="ihead"><button id="iPrev" aria-label="Previous year">‹</button><span class="yr" id="iYear"></span><button id="iNext" aria-label="Next year">›</button></div>
+    <div class="card hero">
+      <div class="label" id="iYtdLabel">Income this year</div>
+      <div class="big" id="iYtd">$0</div>
+      <div class="change muted" id="iSub"></div>
+      <div id="iChart" style="margin-top:12px"></div>
+    </div>
+    <h2>Months</h2>
+    <div class="list" id="iMonths"></div>
+    <h2>Income sources</h2>
+    <div class="list" id="iSources"></div>
+    <button id="iAddSrc" style="width:100%;margin-top:10px">+ Add an income source</button>
+    <p class="note">Enter what each source paid in a month. Tap a month to fill it in or change it. Income is kept separate from net worth.</p>
+  </section>
+
   <!-- SETTINGS -->
   <section id="view-settings" class="hidden">
     <h1>Settings</h1>
@@ -257,8 +287,10 @@
       <div class="setting"><span>Back up data (file)</span><button class="small" id="exportBtn">Export</button></div>
       <div class="setting"><span>Restore from backup</span><button class="small" id="importBtn">Import</button></div>
       <div class="setting"><span>Record today's net worth</span><button class="small" id="snapBtn">Save</button></div>
+      <div class="setting"><span>Load history file</span><button class="small" id="histBtn">Load</button></div>
     </div>
     <input type="file" id="importFile" accept="application/json,.json" class="hidden">
+    <input type="file" id="histFile" accept="application/json,.json" class="hidden">
     <p class="note">Everything is stored only on this iPhone, in this app. Nothing is sent anywhere. Export a backup now and then (save it to Files or iCloud Drive) in case you delete the app or change phones.</p>
     <h2 id="customizeHead">Customize Overview</h2>
     <div class="list" id="layoutList"></div>
@@ -282,6 +314,7 @@
 <nav>
   <button data-v="overview" class="active"><span class="i">◔</span>Overview</button>
   <button data-v="accounts"><span class="i">☰</span>Accounts</button>
+  <button data-v="income"><span class="i">＄</span>Income</button>
   <button data-v="settings"><span class="i">⚙︎</span>Settings</button>
 </nav>
 
@@ -314,6 +347,7 @@
   </div>
   <label for="fNote">Note (optional)</label>
   <input id="fNote" placeholder="Last 4 digits, lender, etc." autocomplete="off">
+  <div id="acctHist"></div>
   <div class="actions">
     <button id="cancelBtn" type="button">Cancel</button>
     <button class="primary" id="saveBtn" type="button">Save</button>
@@ -341,6 +375,31 @@
   <button class="danger hidden" id="gDel" type="button" style="width:100%;margin-top:10px">Delete group</button>
 </div>
 
+<div class="sheet" id="isheet">
+  <h3 id="iTitle">Income</h3>
+  <label for="iMonth">Month</label>
+  <input id="iMonth" type="month">
+  <div id="iFields"></div>
+  <div class="eqline" id="iTotal"></div>
+  <div class="actions">
+    <button id="iCancel" type="button">Cancel</button>
+    <button class="primary" id="iSave" type="button">Save</button>
+  </div>
+  <button class="danger hidden" id="iDel" type="button" style="width:100%;margin-top:10px">Clear this month</button>
+</div>
+
+<div class="sheet" id="hsheet">
+  <h3>Load history</h3>
+  <p class="note" id="hIntro" style="margin:0 0 10px"></p>
+  <div class="list" id="hMap"></div>
+  <div id="hNwWrap" class="hidden"><label for="hNw">Net worth trend on the Overview</label><select id="hNw"></select></div>
+  <div class="list hidden" style="margin-top:12px" id="hIncWrap"><div class="pick on" id="hInc"><span class="box">✓</span><span id="hIncTxt"></span></div></div>
+  <div class="actions">
+    <button id="hCancel" type="button">Cancel</button>
+    <button class="primary" id="hLoad" type="button">Load</button>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -356,11 +415,15 @@ const COLORS = ['#4da3ff','#34c58a','#f5b942','#b083ff','#ff8a5c','#3cc8d8','#ff
 let S = load();
 let editingId = null, kind = 'asset', range = 0;
 
+function ymdOf(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function DEFAULT_GROUPS() { return [{ id: 'liq', name: 'Non-retirement liquidity', cats: ['cash', 'savings', 'invest'] }]; }
 function withGroups(s) {
   if (!s.settings) s.settings = { hide: false };
   if (!Array.isArray(s.settings.groups)) s.settings.groups = DEFAULT_GROUPS();
   // Dec 2026: new Asset mix section goes under net worth on layouts saved before it existed.
+  if (!s.income || !Array.isArray(s.income.sources)) s.income = { sources: [], months: {} };
+  if (!s.income.months) s.income.months = {};
+  for (const a of s.accounts || []) if (!a.hist) { const d = new Date(a.updated || Date.now()); a.hist = { [ymdOf(d)]: a.balance }; }
   if (!s.settings.mixAdded) {
     const L = s.settings.layout;
     if (Array.isArray(L) && !L.includes('sec:mix')) { const at = L.indexOf('sec:hero'); L.splice(at < 0 ? 0 : at + 1, 0, 'sec:mix'); }
@@ -465,6 +528,7 @@ function render() {
   renderLayout();
   renderCats('asset', 'assetCats', t.a);
   renderCats('debt', 'debtCats', t.d);
+  renderIncome();
   renderList('asset', 'assetList', 'aCount');
   renderList('debt', 'debtList', 'dCount');
   document.getElementById('hideBtn').textContent = S.settings.hide ? 'On' : 'Off';
@@ -840,6 +904,8 @@ function groupTile(g) {
   const nm = (g.icon ? esc(g.icon) + ' ' : '') + esc(g.name), stripe = `<span class="stripe" style="background:${g.color || 'var(--accent)'}"></span>`;
   return `<div class="card acard gtile">${stripe}<div class="top" data-fold="${g.id}" style="cursor:pointer"><span class="nm"><span class="muted" style="display:inline-block;width:16px">▾</span>${nm}</span><span class="val">${money(sum, true)}</span></div>
     <div class="sub">${pct}${accts.length} account${accts.length === 1 ? '' : 's'}</div>
+    ${(() => { const gs = groupSeries(g); if (gs.length < 2) return ''; const d = gs[gs.length - 1][1] - gs[0][1];
+      return spark(gs, d >= 0 ? 'var(--green)' : 'var(--red)') + `<div class="sub" style="margin-bottom:4px">${S.settings.hide ? '' : (d >= 0 ? '▲ ' : '▼ ') + fmt0.format(Math.abs(d)) + ' since ' + dlab(gs[0][0])}</div>`; })()}
     ${accts.map(a => `<div class="line" data-open="${a.id}" style="cursor:pointer"><span>${catInfo('asset', a.cat)[2]} ${esc(a.name)}</span><span>${money(a.balance, true)}</span></div>`).join('')}</div>`;
 }
 function groupMini(g) {
@@ -1055,6 +1121,7 @@ function openSheet(id) {
   document.getElementById('fNote').value = a && a.note ? a.note : '';
   document.getElementById('fSecured').value = a && a.securedBy && S.accounts.some(x => x.id === a.securedBy) ? a.securedBy : '';
   document.getElementById('delBtn').classList.toggle('hidden', !a);
+  document.getElementById('acctHist').innerHTML = a ? histBlock(a.hist, a.kind === 'debt') : '';
   document.getElementById('sheetBg').style.display = 'block';
   requestAnimationFrame(() => document.getElementById('sheet').classList.add('open'));
 }
@@ -1081,6 +1148,7 @@ function saveSheet() {
   const loans = kind === 'asset' ? loanDraft : [];
   if (loans.some(l => !l.del && isNaN(parseNum(l.balance)))) return toast('Enter the amount owed for each loan');
   let assetId = editingId;
+  rec.hist = Object.assign({}, editingId ? S.accounts.find(x => x.id === editingId).hist : {}, { [today()]: rec.balance });
   if (editingId) Object.assign(S.accounts.find(x => x.id === editingId), rec);
   else { assetId = newId(); S.accounts.push(Object.assign({ id: assetId }, rec)); }
   for (const l of loans) {
@@ -1089,19 +1157,208 @@ function saveSheet() {
     const d = { name: String(l.name).trim() || name + ' loan', kind: 'debt', cat: l.cat || 'other', balance: round(Math.abs(parseNum(l.balance))),
       rate: isNaN(r) ? 0 : r, minPay: isNaN(p) ? 0 : round(p), orig: o > 0 ? round(o) : 0, start: l.start || '', securedBy: assetId, updated: Date.now() };
     const ex = l.id && S.accounts.find(x => x.id === l.id);
+    d.hist = Object.assign({}, ex ? ex.hist : {}, { [today()]: d.balance });
     if (ex) Object.assign(ex, d); else S.accounts.push(Object.assign({ id: newId(), note: '' }, d));
   }
   window._lastKind = kind;
   save(); closeSheet(); toast('Saved');
 }
 
+// ---- balance history (per account and per group) ----
+function series(h) { return Object.entries(h || {}).filter(e => isFinite(e[1])).sort((p, q) => p[0] < q[0] ? -1 : 1); }
+const dlab = d => new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+function spark(pts, col) {
+  if (pts.length < 2) return '';
+  const W = 320, H = 90, T = 6, B = 6;
+  const t0 = new Date(pts[0][0]).getTime(), t1 = new Date(pts[pts.length - 1][0]).getTime();
+  let lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1])); if (lo === hi) { lo -= 1; hi += 1; }
+  const x = d => (W - 4) * ((new Date(d).getTime() - t0) / Math.max(1, t1 - t0)) + 2, y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const line = pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ' ' + y(p[1]).toFixed(1)).join(' ');
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${line} L${x(pts[pts.length - 1][0]).toFixed(1)} ${H} L2 ${H} Z" fill="${col}" opacity=".12"/>
+    <path d="${line}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/></svg>`;
+}
+function histBlock(h, debt) {
+  const pts = series(h); if (pts.length < 2) return '';
+  const first = pts[0], last = pts[pts.length - 1], diff = last[1] - first[1];
+  const good = debt ? diff <= 0 : diff >= 0, col = good ? 'var(--green)' : 'var(--red)';
+  const rows = pts.slice().reverse().slice(0, 24).map((p, i, arr) => {
+    const prev = arr[i + 1], ch = prev ? p[1] - prev[1] : null;
+    return `<div><span>${dlab(p[0])}</span><span>${money(p[1], true)}${ch === null || Math.abs(ch) < 1 || S.settings.hide ? '' : `<small class="${(debt ? ch <= 0 : ch >= 0) ? 'pos' : 'neg'}">${ch >= 0 ? '+' : '−'}${fmt0.format(Math.abs(ch))}</small>`}</span></div>`;
+  }).join('');
+  return `<div id="amort" style="margin-top:16px"><h4>History</h4>
+    <div class="sub muted" style="font-size:13px">${S.settings.hide ? '' : (diff >= 0 ? '▲ ' : '▼ ') + fmt0.format(Math.abs(diff)) + ' since ' + dlab(first[0])}</div>
+    ${spark(pts, col)}<div class="hlist">${rows}</div>${pts.length > 24 ? `<div class="note">Showing the latest 24 of ${pts.length}.</div>` : ''}</div>`;
+}
+// A group's history: anything loaded for the group itself, then the sum of its accounts after that.
+function groupSeries(g) {
+  const own = series(g.hist), mem = groupMembers(g);
+  const after = own.length ? own[own.length - 1][0] : '';
+  const dates = [...new Set(mem.flatMap(a => Object.keys(a.hist || {})))].filter(d => d > after).sort();
+  const val = (a, d) => { let v = null; for (const [k, b] of series(a.hist)) { if (k <= d) v = b; else break; } return v === null ? 0 : v; };
+  return own.concat(dates.map(d => [d, mem.reduce((t, a) => t + val(a, d), 0)]));
+}
+
+// ---- income ----
+let iYear = new Date().getFullYear(), iEditing = null;
+const ymKey = (y, m) => y + '-' + String(m).padStart(2, '0');
+const monLab = k => new Date(k + '-15T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+function monTotal(k) { const m = S.income.months[k] || {}; return Object.values(m).reduce((t, v) => t + (+v || 0), 0); }
+function yearTotal(y, uptoMonth) { let t = 0; for (let m = 1; m <= (uptoMonth || 12); m++) t += monTotal(ymKey(y, m)); return t; }
+function renderIncome() {
+  const now = new Date(), cy = now.getFullYear(), srcs = S.income.sources;
+  document.getElementById('iYear').textContent = iYear;
+  document.getElementById('iNext').disabled = iYear >= cy;
+  const lastM = iYear === cy ? now.getMonth() + 1 : 12;
+  const ytd = yearTotal(iYear), filled = Array.from({ length: lastM }, (_, i) => ymKey(iYear, i + 1)).filter(k => S.income.months[k] && monTotal(k) > 0);
+  document.getElementById('iYtdLabel').textContent = iYear === cy ? 'Income so far this year' : 'Income in ' + iYear;
+  document.getElementById('iYtd').textContent = money(ytd, true);
+  const prev = yearTotal(iYear - 1, lastM);
+  let sub = filled.length ? `${filled.length} of ${lastM} months entered · ${money(ytd / filled.length, true)} a month on average` : 'No months entered yet. Tap a month below.';
+  if (prev && filled.length && !S.settings.hide) sub += ` · ${iYear - 1} by ${new Date(iYear, lastM - 1, 15).toLocaleDateString('en-US', { month: 'short' })}: ${fmt0.format(prev)}`;
+  document.getElementById('iSub').textContent = sub;
+  // stacked bars by source
+  const W = 340, H = 130, B = 18, bw = (W - 4) / 12, mx = Math.max(1, ...Array.from({ length: 12 }, (_, i) => monTotal(ymKey(iYear, i + 1))));
+  let bars = '';
+  for (let i = 0; i < 12; i++) {
+    const k = ymKey(iYear, i + 1), m = S.income.months[k] || {}; let yb = H - B;
+    srcs.forEach((sc, j) => { const v = +m[sc.id] || 0; if (v <= 0) return; const h = v / mx * (H - B - 6); yb -= h;
+      bars += `<rect x="${(2 + i * bw + 3).toFixed(1)}" y="${yb.toFixed(1)}" width="${(bw - 6).toFixed(1)}" height="${h.toFixed(1)}" fill="${GCOLORS[j % GCOLORS.length]}" rx="2"/>`; });
+    bars += `<text x="${(2 + i * bw + bw / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" font-size="10" fill="var(--muted)">${'JFMAMJJASOND'[i]}</text>`;
+  }
+  document.getElementById('iChart').innerHTML = srcs.length ? `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px;display:block">${bars}</svg>
+    <div class="chartleg" style="flex-wrap:wrap">${srcs.map((sc, j) => `<span><i style="background:${GCOLORS[j % GCOLORS.length]};height:8px;width:8px"></i>${esc(sc.name)}</span>`).join('')}</div>` : '';
+  // months, newest first
+  const ks = Array.from({ length: lastM }, (_, i) => ymKey(iYear, lastM - i));
+  document.getElementById('iMonths').innerHTML = srcs.length ? ks.map(k => {
+    const m = S.income.months[k], t = monTotal(k), has = !!m && Object.keys(m).length > 0;
+    const parts = has ? srcs.filter(sc => +m[sc.id]).map(sc => sc.name + ' ' + money(+m[sc.id], true)).join(' · ') : 'Not entered yet';
+    return `<div class="row ${has ? '' : 'blank'}" data-m="${k}"><div class="main"><div class="name">${monLab(k)}</div><div class="sub">${esc(parts)}</div></div>
+      <div class="amt">${has ? money(t, true) : '+'}</div></div>`;
+  }).join('') : '<div class="empty">Add an income source first, such as Work or Rent.</div>';
+  document.getElementById('iSources').innerHTML = srcs.length ? srcs.map((sc, j) => `<div class="row" data-src="${sc.id}"><div class="dot" style="background:${GCOLORS[j % GCOLORS.length]}33">＄</div>
+    <div class="main"><div class="name">${esc(sc.name)}</div><div class="sub">${money(Object.keys(S.income.months).filter(k => k.startsWith(iYear + '-')).reduce((t, k) => t + (+S.income.months[k][sc.id] || 0), 0), true)} in ${iYear} · tap to rename or remove</div></div></div>`).join('')
+    : '<div class="empty">No income sources yet.</div>';
+}
+function openX(id) { document.getElementById('sheetBg').style.display = 'block'; requestAnimationFrame(() => document.getElementById(id).classList.add('open')); }
+function closeX(id) { document.getElementById(id).classList.remove('open'); document.getElementById('sheetBg').style.display = 'none'; document.activeElement && document.activeElement.blur(); }
+function iSum() { let t = 0; document.querySelectorAll('#iFields input').forEach(x => { const v = parseNum(x.value); if (!isNaN(v)) t += v; }); document.getElementById('iTotal').innerHTML = 'Total: <b>' + fmtFull.format(t) + '</b>'; }
+function openIncome(k) {
+  if (!S.income.sources.length) return toast('Add an income source first');
+  iEditing = k; const m = S.income.months[k] || {};
+  document.getElementById('iTitle').textContent = monLab(k);
+  document.getElementById('iMonth').value = k;
+  document.getElementById('iFields').innerHTML = S.income.sources.map(sc => `<label>${esc(sc.name)}</label><input data-src="${sc.id}" inputmode="decimal" placeholder="0.00" value="${m[sc.id] != null ? m[sc.id] : ''}">`).join('');
+  document.getElementById('iDel').classList.toggle('hidden', !S.income.months[k]);
+  iSum(); openX('isheet');
+}
+document.getElementById('iFields').oninput = iSum;
+document.getElementById('iMonth').onchange = e => { if (e.target.value) document.getElementById('iTitle').textContent = monLab(e.target.value); };
+document.getElementById('iCancel').onclick = () => closeX('isheet');
+document.getElementById('iSave').onclick = () => {
+  const k = document.getElementById('iMonth').value; if (!k) return toast('Pick a month');
+  const m = {}; let bad = false;
+  document.querySelectorAll('#iFields input').forEach(x => { if (x.value.trim() === '') return; const v = parseNum(x.value); if (isNaN(v)) bad = true; else m[x.dataset.src] = round(v); });
+  if (bad) return toast('Enter numbers only');
+  if (iEditing && iEditing !== k) delete S.income.months[iEditing];
+  if (Object.keys(m).length) S.income.months[k] = m; else delete S.income.months[k];
+  iYear = +k.slice(0, 4); save(); closeX('isheet'); toast('Income saved');
+};
+document.getElementById('iDel').onclick = () => { if (confirm('Clear the income entered for ' + monLab(iEditing) + '?')) { delete S.income.months[iEditing]; save(); closeX('isheet'); } };
+document.getElementById('iMonths').onclick = e => { const r = e.target.closest('.row[data-m]'); if (r) openIncome(r.dataset.m); };
+document.getElementById('iPrev').onclick = () => { iYear--; renderIncome(); };
+document.getElementById('iNext').onclick = () => { iYear++; renderIncome(); };
+document.getElementById('iAddSrc').onclick = () => {
+  const n = (prompt('Name of the income source (for example Work, Rent):') || '').trim(); if (!n) return;
+  S.income.sources.push({ id: 's' + Date.now().toString(36), name: n }); save();
+};
+document.getElementById('iSources').onclick = e => {
+  const r = e.target.closest('.row[data-src]'); if (!r) return;
+  const sc = S.income.sources.find(x => x.id === r.dataset.src);
+  const n = prompt(`Rename "${sc.name}", or clear the name to remove it:`, sc.name); if (n === null) return;
+  if (n.trim()) { sc.name = n.trim(); save(); return; }
+  if (confirm(`Remove "${sc.name}" and the amounts entered for it?`)) {
+    S.income.sources = S.income.sources.filter(x => x !== sc);
+    for (const k of Object.keys(S.income.months)) { delete S.income.months[k][sc.id]; if (!Object.keys(S.income.months[k]).length) delete S.income.months[k]; }
+    save();
+  }
+};
+
+// ---- load a history file (past balances and income, e.g. from a spreadsheet) ----
+let hData = null;
+document.getElementById('histBtn').onclick = () => document.getElementById('histFile').click();
+document.getElementById('histFile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try { hData = JSON.parse(r.result); if (!hData || hData.type !== 'networth-history') throw 0; } catch (err) { hData = null; return toast("That isn't a history file"); }
+    const norm = x => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const opts = (line) => {
+      const want = norm(line.suggest || line.name);
+      const pickA = !line.group && want && (S.accounts.find(a => norm(a.name) === want) || (!String(line.name).includes('·') && S.accounts.find(a => norm(a.name).length > 2 && (norm(a.name).includes(want) || want.includes(norm(a.name))))));
+      const pickG = !pickA && want && S.settings.groups.find(g => norm(g.name) === want || norm(g.name).includes(want));
+      const sel = pickA ? 'a:' + pickA.id : pickG ? 'g:' + pickG.id : '';
+      return `<option value="">Skip</option>` + ['asset', 'debt'].map(k => `<optgroup label="${k === 'asset' ? 'Assets' : 'Debts'}">${S.accounts.filter(a => a.kind === k).sort((p, q) => p.name.localeCompare(q.name)).map(a => `<option value="a:${a.id}" ${sel === 'a:' + a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</optgroup>`).join('') +
+        `<optgroup label="Groups (when the line adds up several accounts)">${S.settings.groups.map(g => `<option value="g:${g.id}" ${sel === 'g:' + g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</optgroup>`;
+    };
+    const lines = hData.lines || [];
+    document.getElementById('hIntro').textContent = `Pick where each line's past balances go. Nothing you've already entered is changed; only earlier dates are added.`;
+    document.getElementById('hMap').innerHTML = lines.map((l, i) => { const p = series(l.hist);
+      return `<div class="maprow"><b>${esc(l.name)}</b><div class="sub">${p.length} balances, ${p.length ? dlab(p[0][0]) + ' to ' + dlab(p[p.length - 1][0]) : ''}${l.note ? ' · ' + esc(l.note) : ''}</div><select data-i="${i}">${opts(l)}</select></div>`; }).join('') || '<div class="empty">No balances in this file.</div>';
+    const nw = hData.networth || {};
+    document.getElementById('hNwWrap').classList.toggle('hidden', !Object.keys(nw).length);
+    document.getElementById('hNw').innerHTML = Object.entries(nw).map(([k, v]) => `<option value="${k}">${esc(v.label)} (${Object.keys(v.days).length} dates)</option>`).join('') + '<option value="">Don’t load</option>';
+    const inc = hData.income && Object.keys(hData.income.months || {}).length;
+    document.getElementById('hIncWrap').classList.toggle('hidden', !inc);
+    if (inc) { const ks = Object.keys(hData.income.months).sort(); document.getElementById('hIncTxt').textContent = `Also load income: ${ks.length} months, ${monLab(ks[0])} to ${monLab(ks[ks.length - 1])} (${hData.income.sources.join(', ')})`; document.getElementById('hInc').classList.add('on'); document.querySelector('#hInc .box').textContent = '✓'; }
+    openX('hsheet');
+  };
+  r.readAsText(f); e.target.value = '';
+};
+document.getElementById('hInc').onclick = () => { const el = document.getElementById('hInc'); el.classList.toggle('on'); el.querySelector('.box').textContent = el.classList.contains('on') ? '✓' : ''; };
+document.getElementById('hCancel').onclick = () => closeX('hsheet');
+document.getElementById('hLoad').onclick = () => {
+  if (!hData) return;
+  let nb = 0, nm = 0;
+  document.querySelectorAll('#hMap select').forEach(sel => {
+    const v = sel.value; if (!v) return;
+    const line = hData.lines[+sel.dataset.i], [t, id] = [v[0], v.slice(2)];
+    const target = t === 'a' ? S.accounts.find(a => a.id === id) : S.settings.groups.find(g => g.id === id); if (!target) return;
+    target.hist = target.hist || {};
+    const firstOwn = t === 'a' ? (series(target.hist)[0] || [])[0] : null;
+    for (const [d, b] of series(line.hist)) {
+      if (target.hist[d] != null) continue;
+      if (firstOwn && d >= firstOwn) continue;
+      target.hist[d] = round(+b); nb++;
+    }
+  });
+  const nwk = document.getElementById('hNw').value; let nd = 0;
+  if (nwk && hData.networth && hData.networth[nwk]) {
+    const first = Object.keys(S.history).sort()[0] || '9999';
+    for (const [d, v] of Object.entries(hData.networth[nwk].days)) if (d < first && !S.history[d]) { S.history[d] = { a: round(+v.a), d: round(+v.d) }; nd++; }
+  }
+  if (hData.income && document.getElementById('hInc').classList.contains('on')) {
+    const ids = {};
+    for (const n of hData.income.sources) {
+      let sc = S.income.sources.find(x => x.name.toLowerCase() === n.toLowerCase());
+      if (!sc) { sc = { id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: n }; S.income.sources.push(sc); }
+      ids[n] = sc.id;
+    }
+    for (const [k, m] of Object.entries(hData.income.months)) {
+      const cur = S.income.months[k] || {}; let any = false;
+      for (const [n, v] of Object.entries(m)) { if (cur[ids[n]] == null) { cur[ids[n]] = round(+v); any = true; } }
+      if (any) { S.income.months[k] = cur; nm++; }
+    }
+  }
+  hData = null; save(); closeX('hsheet'); toast(`Loaded ${nb} past balances${nd ? ', ' + nd + ' net worth dates' : ''}${nm ? ', ' + nm + ' months of income' : ''}`);
+};
+
 // ---- navigation ----
 let currentView = 'overview';
 function show(v) {
   currentView = v;
-  for (const s of ['overview', 'accounts', 'settings']) document.getElementById('view-' + s).classList.toggle('hidden', s !== v);
+  for (const s of ['overview', 'accounts', 'income', 'settings']) document.getElementById('view-' + s).classList.toggle('hidden', s !== v);
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.v === v));
-  document.getElementById('fab').classList.toggle('hidden', v === 'settings');
+  document.getElementById('fab').classList.toggle('hidden', v === 'settings' || v === 'income');
   window.scrollTo(0, 0);
 }
 function toast(msg) {
@@ -1114,7 +1371,7 @@ document.getElementById('fab').onclick = () => openSheet();
 document.getElementById('kAsset').onclick = () => setKind('asset');
 document.getElementById('kDebt').onclick = () => setKind('debt');
 document.getElementById('cancelBtn').onclick = closeSheet;
-document.getElementById('sheetBg').onclick = () => { closeSheet(); closeGroup(); };
+document.getElementById('sheetBg').onclick = () => { closeSheet(); closeGroup(); closeX('isheet'); closeX('hsheet'); };
 document.getElementById('saveBtn').onclick = saveSheet;
 document.getElementById('delBtn').onclick = () => {
   const a = S.accounts.find(x => x.id === editingId);
@@ -1155,7 +1412,7 @@ document.getElementById('importFile').onchange = e => {
       const d = JSON.parse(r.result);
       if (!d || !Array.isArray(d.accounts)) throw 0;
       if (!confirm(`Replace everything with this backup (${d.accounts.length} accounts)?`)) return;
-      S = withGroups({ accounts: d.accounts, history: d.history || {}, settings: d.settings || { hide: false } });
+      S = withGroups({ accounts: d.accounts, history: d.history || {}, settings: d.settings || { hide: false }, income: d.income });
       save(); toast('Backup restored');
     } catch (err) { toast("That file isn't a Net Worth backup"); }
   };
@@ -1163,7 +1420,7 @@ document.getElementById('importFile').onchange = e => {
 };
 document.getElementById('wipeBtn').onclick = () => {
   if (confirm('Erase all accounts and history from this phone? This cannot be undone unless you have a backup.')) {
-    S = withGroups({ accounts: [], history: {}, settings: { hide: false } }); localStorage.removeItem(KEY); render(); toast('Erased');
+    S = withGroups({ accounts: [], history: {}, settings: { hide: false }, income: { sources: [], months: {} } }); localStorage.removeItem(KEY); render(); toast('Erased');
   }
 };
 
