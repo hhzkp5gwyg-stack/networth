@@ -178,6 +178,7 @@
       <div class="label">Total net worth</div>
       <div class="big" id="nw">$0</div>
       <div class="change muted" id="nwChange"></div>
+      <button id="dueBtn" class="hidden" style="width:100%;margin-top:12px;background:var(--card2);text-align:left;font-size:15px"></button>
       <div class="split">
         <div><div class="k">Assets</div><div class="v pos" id="totA">$0</div></div>
         <div><div class="k">Debts</div><div class="v neg" id="totD">$0</div></div>
@@ -244,7 +245,7 @@
     <div class="list" id="assetList"></div>
     <h2>Debts <span id="dCount"></span></h2>
     <div class="list" id="debtList"></div>
-    <p class="note">Tap an account to update its balance. Each change is saved to your net worth history.</p>
+    <p class="note">Tap an account to update its balance. Each change is saved to your net worth history. Accounts marked "update" haven't been saved yet this month; save one even if its balance didn't change.</p>
   </section>
 
   <!-- SETTINGS -->
@@ -252,6 +253,7 @@
     <h1>Settings</h1>
     <div class="list">
       <div class="setting"><span>Hide amounts</span><button class="small" id="hideBtn">Off</button></div>
+      <div class="setting"><span>Monthly update day</span><select id="dueDay" style="width:auto;padding:7px 10px;font-size:15px"></select></div>
       <div class="setting"><span>Back up data (file)</span><button class="small" id="exportBtn">Export</button></div>
       <div class="setting"><span>Restore from backup</span><button class="small" id="importBtn">Import</button></div>
       <div class="setting"><span>Record today's net worth</span><button class="small" id="snapBtn">Save</button></div>
@@ -369,6 +371,19 @@ function withGroups(s) {
 const GCOLORS = ['#4da3ff', '#34c58a', '#f5b942', '#b083ff', '#ff8a5c', '#3cc8d8', '#ff6b9e', '#9bc45a', '#8ea0b3'];
 const CATCOLOR = { cash: '#4da3ff', savings: '#3cc8d8', invest: '#b083ff', retire: '#f5b942', realestate: '#34c58a', vehicle: '#ff8a5c',
   kids: '#ff6b9e', crypto: '#9bc45a', business: '#e0c068', other: '#8ea0b3' };
+// Monthly update cycle: the last update day on or before today, counting saves up to 5 days early.
+function ord(n) { return n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'); }
+function upDay() { const d = S.settings.updateDay; return d === 0 ? 0 : (d || 20); }
+function cycleStart() {
+  const n = upDay(); if (!n) return null;
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const d = new Date(t.getFullYear(), t.getMonth(), n);
+  if (d > t) d.setMonth(d.getMonth() - 1);
+  d.setDate(d.getDate() - 5);
+  return d;
+}
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function needsUpdate(a) { const c = cycleStart(); return !!c && (!a.updated || a.updated < c.getTime()); }
 function pctTxt(v) { return v > 0 && v < 9.95 ? v.toFixed(1) + '%' : v.toFixed(0) + '%'; }
 function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.accounts) return withGroups(s); } catch (e) {}
@@ -418,18 +433,29 @@ function render() {
   // change vs ~30 days ago
   const days = Object.keys(S.history).sort();
   const ch = document.getElementById('nwChange');
+  const cs = cycleStart();
   const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - 30);
-  const cut = cutoff.toISOString().slice(0, 10);
+  const cut = cs ? ymd(new Date(cs.getTime() - 864e5)) : cutoff.toISOString().slice(0, 10);
   let base = null;
   for (const d of days) { if (d <= cut) base = d; }
   if (!base && days.length > 1) base = days[0];
   if (base && base !== today() && !S.settings.hide) {
     const h = S.history[base], was = h.a - h.d, diff = t.n - was;
     const pc = was ? ' (' + (diff >= 0 ? '+' : '−') + Math.abs(diff / Math.abs(was) * 100).toFixed(1) + '%)' : '';
-    ch.textContent = (diff >= 0 ? '▲ ' : '▼ ') + fmt0.format(Math.abs(diff)) + pc + ' since ' + new Date(base + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    const when = cs && base <= cut ? ' since last month’s update' : ' since ' + new Date(base + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    ch.textContent = (diff >= 0 ? '▲ ' : '▼ ') + fmt0.format(Math.abs(diff)) + pc + when;
     ch.className = 'change ' + (diff >= 0 ? 'pos' : 'neg');
   } else { ch.textContent = S.accounts.length ? 'Your history builds as you update balances.' : 'Tap + to add your first account.'; ch.className = 'change muted'; }
 
+  const due = document.getElementById('dueBtn'), pend = S.accounts.filter(needsUpdate);
+  if (pend.length && S.accounts.length) {
+    const done = S.accounts.length - pend.length;
+    due.innerHTML = `📅 <b>Monthly update</b> · ${done} of ${S.accounts.length} accounts done <span class="muted" style="float:right">›</span>`;
+    due.classList.remove('hidden');
+  } else due.classList.add('hidden');
+  const dd = document.getElementById('dueDay');
+  dd.innerHTML = '<option value="0">Off</option>' + Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}">${ord(i + 1)}</option>`).join('');
+  dd.value = String(upDay());
   renderChart(days);
   renderMix(t.a);
   renderEquity();
@@ -875,6 +901,8 @@ document.getElementById('layoutAddBtn').onclick = () => {
 document.getElementById('layoutReset').onclick = () => {
   if (confirm('Put the Overview back to the original layout? Account and group tiles you added are removed.')) { S.settings.layout = defaultLayout(); save(); }
 };
+document.getElementById('dueBtn').onclick = () => show('accounts');
+document.getElementById('dueDay').onchange = e => { S.settings.updateDay = +e.target.value; save(); toast(+e.target.value ? 'Reminder set for the ' + e.target.selectedOptions[0].text : 'Monthly reminder off'); };
 document.getElementById('customizeBtn').onclick = () => { show('settings'); document.getElementById('customizeHead').scrollIntoView(); };
 document.getElementById('tiles').addEventListener('click', e => {
   const f = e.target.closest('[data-fold]');
@@ -908,8 +936,9 @@ function renderList(k, id, countId) {
     if (k === 'debt' && a.securedBy) { const t = S.accounts.find(x => x.id === a.securedBy); if (t) bits.push('on ' + t.name); }
     if (k === 'asset' && loansOn(a.id).length && !S.settings.hide) bits.push('equity ' + fmt0.format(equityOf(a).equity));
     if (a.updated) bits.push('updated ' + new Date(a.updated).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+    const late = needsUpdate(a) ? ' <span style="color:var(--accent);font-size:12px;font-weight:700">● update</span>' : '';
     return `<div class="row" data-id="${a.id}"><div class="dot">${info[2]}</div>
-      <div class="main"><div class="name">${esc(a.name)}</div><div class="sub">${esc(bits.join(' · '))}</div></div>
+      <div class="main"><div class="name">${esc(a.name)}${late}</div><div class="sub">${esc(bits.join(' · '))}</div></div>
       <div class="amt ${k === 'debt' ? 'neg' : ''}">${money(a.balance)}</div></div>`;
   }).join('');
 }
