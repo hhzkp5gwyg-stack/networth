@@ -87,6 +87,14 @@
   .setting:first-child { border-top: 0; }
   .note { font-size: 13px; color: var(--muted); margin: 8px 4px; }
   .hidden { display: none !important; }
+  #assetLoans { margin-top: 18px; }
+  #assetLoans h4 { margin: 0; font-size: 16px; }
+  .lblock { background: var(--card2); border-radius: 14px; padding: 12px 12px 14px; margin-top: 10px; }
+  .lblock .hd { display: flex; justify-content: space-between; align-items: center; }
+  .lblock input, .lblock select { background: var(--card); }
+  .lblock label { margin-top: 9px; }
+  .lsum { font-size: 13px; margin-top: 10px; color: var(--muted); }
+  .eqline { margin-top: 12px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); font-size: 15px; }
   .pick { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); cursor: pointer; }
   .pick:first-child { border-top: 0; }
   .pick .box { width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--line); display: grid; place-items: center; color: #fff; font-size: 15px; font-weight: 700; flex: none; }
@@ -226,6 +234,7 @@
   <select id="fCat"></select>
   <label for="fBal" id="fBalLabel">Current value</label>
   <input id="fBal" inputmode="decimal" placeholder="0.00">
+  <div id="assetLoans" class="hidden"></div>
   <div id="debtFields" class="two hidden">
     <div><label for="fRate">Interest rate (APR %)</label><input id="fRate" inputmode="decimal" placeholder="e.g. 6.5"></div>
     <div><label for="fMin">Monthly payment</label><input id="fMin" inputmode="decimal" placeholder="0.00"></div>
@@ -648,6 +657,83 @@ function renderList(k, id, countId) {
   }).join('');
 }
 
+// ---- loans entered on an asset's own form ----
+const LOANABLE = ['realestate', 'vehicle', 'business', 'other'];
+let loanDraft = [];
+function initLoanDraft(assetId) {
+  loanDraft = assetId ? loansOn(assetId).map(d => ({ id: d.id, name: d.name, cat: d.cat, balance: d.balance, rate: d.rate || '',
+    minPay: d.minPay || '', orig: d.orig || '', start: d.start || '', del: false })) : [];
+}
+function defaultLoanCat() {
+  return { realestate: 'mortgage', vehicle: 'auto', business: 'business' }[document.getElementById('fCat').value] || 'other';
+}
+function renderAssetLoans() {
+  const el = document.getElementById('assetLoans');
+  const cat = document.getElementById('fCat').value, live = loanDraft.filter(l => !l.del);
+  if (kind !== 'asset' || !(LOANABLE.includes(cat) || live.length)) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+  el.classList.remove('hidden');
+  const opts = sel => CATS.debt.map(c => `<option value="${c[0]}" ${c[0] === sel ? 'selected' : ''}>${c[2]} ${c[1]}</option>`).join('');
+  const val = v => v === '' || v == null ? '' : esc(v);
+  let h = '<h4>Loan on this</h4>';
+  if (!live.length) h += '<div class="muted" style="font-size:14px;margin-top:4px">No loan. Add one if you borrowed to buy it, and your equity is worked out for you.</div>';
+  loanDraft.forEach((l, i) => {
+    if (l.del) return;
+    h += `<div class="lblock" data-i="${i}">
+      <div class="hd"><b>${l.id ? esc(l.name) : 'New loan'}</b><button type="button" class="small" data-act="del">Remove</button></div>
+      <div class="two">
+        <div><label>Loan name</label><input data-f="name" value="${val(l.name)}" placeholder="${esc((document.getElementById('fName').value.trim() || 'This') + ' loan')}" autocomplete="off"></div>
+        <div><label>Type</label><select data-f="cat">${opts(l.cat)}</select></div>
+        <div><label>Amount owed</label><input data-f="balance" inputmode="decimal" value="${val(l.balance)}" placeholder="0.00"></div>
+        <div><label>Interest rate (APR %)</label><input data-f="rate" inputmode="decimal" value="${val(l.rate)}" placeholder="e.g. 5.69"></div>
+        <div><label>Monthly payment</label><input data-f="minPay" inputmode="decimal" value="${val(l.minPay)}" placeholder="0.00"></div>
+        <div><label>Original loan (optional)</label><input data-f="orig" inputmode="decimal" value="${val(l.orig)}" placeholder="0.00"></div>
+      </div>
+      <label>First payment (optional)</label><input data-f="start" type="month" value="${val(l.start)}">
+      <div class="lsum" id="lsum-${i}"></div></div>`;
+  });
+  h += `<button type="button" data-act="add" style="width:100%;margin-top:10px">+ Add ${live.length ? 'another' : 'a'} loan on this</button>
+    ${live.length ? '<div class="eqline" id="eqLine"></div>' : ''}`;
+  el.innerHTML = h;
+  updateLoanSums();
+}
+function updateLoanSums() {
+  const value = Math.abs(parseNum(document.getElementById('fBal').value)) || 0;
+  let owed = 0;
+  loanDraft.forEach((l, i) => {
+    if (l.del) return;
+    const b = Math.abs(parseNum(l.balance)), r = parseNum(l.rate), p = parseNum(l.minPay), el = document.getElementById('lsum-' + i);
+    if (!isNaN(b)) owed += b;
+    if (!el) return;
+    if (isNaN(b)) { el.textContent = 'Enter the amount owed.'; return; }
+    if (isNaN(r) || !(p > 0)) { el.textContent = 'Add the rate and monthly payment to see interest and the payoff date.'; return; }
+    const am = amortize(b, r, p, 0), int = b * r / 1200;
+    el.innerHTML = am.never ? `<span class="warn">The payment doesn't cover the ${money(int)} monthly interest.</span>`
+      : `This month: <span class="neg">${money(int)} interest</span>, <span class="pos">${money(p - int)} principal</span><br>Paid off ${monYr(addMonths(am.months - 1))} · ${money(am.interest, true)} interest left`;
+  });
+  const eq = document.getElementById('eqLine');
+  if (eq) eq.innerHTML = `Worth ${money(value, true)} − owed ${money(owed, true)} = <b class="${value - owed < 0 ? 'neg' : 'pos'}">${money(value - owed, true)} equity</b>`;
+}
+document.getElementById('assetLoans').addEventListener('input', e => {
+  const b = e.target.closest('.lblock'), f = e.target.dataset.f; if (!b || !f) return;
+  loanDraft[+b.dataset.i][f] = e.target.value; updateLoanSums();
+});
+document.getElementById('assetLoans').addEventListener('change', e => {
+  const b = e.target.closest('.lblock'), f = e.target.dataset.f; if (b && f) loanDraft[+b.dataset.i][f] = e.target.value;
+});
+document.getElementById('assetLoans').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-act]'); if (!btn) return;
+  if (btn.dataset.act === 'add') {
+    loanDraft.push({ id: null, name: '', cat: defaultLoanCat(), balance: '', rate: '', minPay: '', orig: '', start: '', del: false });
+  } else {
+    const i = +btn.closest('.lblock').dataset.i, l = loanDraft[i];
+    if (l.id) { if (!confirm(`Remove "${l.name}"? It is deleted from your debts when you tap Save (for example, once it's paid off).`)) return; l.del = true; }
+    else loanDraft.splice(i, 1);
+  }
+  renderAssetLoans();
+});
+document.getElementById('fBal').addEventListener('input', () => { if (kind === 'asset') updateLoanSums(); });
+document.getElementById('fCat').addEventListener('change', () => { if (kind === 'asset') renderAssetLoans(); });
+
 // ---- sheet ----
 function setKind(k) {
   kind = k;
@@ -661,15 +747,18 @@ function setKind(k) {
     S.accounts.filter(a => a.kind === 'asset').map(a => `<option value="${a.id}">${catInfo('asset', a.cat)[2]} ${esc(a.name)}</option>`).join('');
   document.getElementById('fBalLabel').textContent = k === 'debt' ? 'Amount owed' : 'Current value';
   renderAmort();
+  renderAssetLoans();
 }
 function openSheet(id) {
   editingId = id || null;
   const a = id ? S.accounts.find(x => x.id === id) : null;
+  initLoanDraft(a && a.kind === 'asset' ? a.id : null);
   setKind(a ? a.kind : (currentView === 'accounts' && window._lastKind) || 'asset');
   document.getElementById('sheetTitle').textContent = a ? 'Edit account' : 'Add account';
   document.getElementById('fName').value = a ? a.name : '';
   if (a) document.getElementById('fCat').value = a.cat;
   document.getElementById('fBal').value = a ? a.balance : '';
+  renderAssetLoans();
   document.getElementById('fRate').value = a && a.rate ? a.rate : '';
   document.getElementById('fMin').value = a && a.minPay ? a.minPay : '';
   document.getElementById('fOrig').value = a && a.orig ? a.orig : '';
@@ -702,8 +791,20 @@ function saveSheet() {
     start: kind === 'debt' ? document.getElementById('fStart').value : '',
     note: document.getElementById('fNote').value.trim(), updated: Date.now()
   };
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const loans = kind === 'asset' ? loanDraft : [];
+  if (loans.some(l => !l.del && isNaN(parseNum(l.balance)))) return toast('Enter the amount owed for each loan');
+  let assetId = editingId;
   if (editingId) Object.assign(S.accounts.find(x => x.id === editingId), rec);
-  else S.accounts.push(Object.assign({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, rec));
+  else { assetId = newId(); S.accounts.push(Object.assign({ id: assetId }, rec)); }
+  for (const l of loans) {
+    if (l.del) { S.accounts = S.accounts.filter(x => x.id !== l.id); continue; }
+    const r = parseNum(l.rate), p = parseNum(l.minPay), o = parseNum(l.orig);
+    const d = { name: String(l.name).trim() || name + ' loan', kind: 'debt', cat: l.cat || 'other', balance: round(Math.abs(parseNum(l.balance))),
+      rate: isNaN(r) ? 0 : r, minPay: isNaN(p) ? 0 : round(p), orig: o > 0 ? round(o) : 0, start: l.start || '', securedBy: assetId, updated: Date.now() };
+    const ex = l.id && S.accounts.find(x => x.id === l.id);
+    if (ex) Object.assign(ex, d); else S.accounts.push(Object.assign({ id: newId(), note: '' }, d));
+  }
   window._lastKind = kind;
   save(); closeSheet(); toast('Saved');
 }
