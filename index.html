@@ -445,7 +445,10 @@ function renderEquity() {
     const e = equityOf(a); tv += a.balance; to += e.owed;
     const ownPct = a.balance > 0 ? Math.max(0, Math.min(100, e.equity / a.balance * 100)) : 0;
     const info = catInfo('asset', a.cat);
-    const loanTxt = e.loans.length ? e.loans.map(d => esc(d.name)).join(', ') : 'no loans linked';
+    const loanTxt = e.loans.length ? e.loans.map(d => {
+      const paid = d.orig > 0 && d.orig >= d.balance ? (d.orig - d.balance) / d.orig * 100 : null;
+      return esc(d.name) + (paid !== null && !S.settings.hide ? ` · ${paid.toFixed(0)}% paid off` : '');
+    }).join(', ') : 'no loans linked';
     return `<div class="eq" data-id="${a.id}">
       <div class="top"><span class="nm">${info[2]} ${esc(a.name)}</span><span class="val ${e.equity < 0 ? 'neg' : 'pos'}">${money(e.equity, true)}</span></div>
       <div class="sub">Worth ${money(a.balance, true)} − owed ${money(e.owed, true)}${S.settings.hide ? '' : ' · ' + ownPct.toFixed(0) + '% yours'}</div>
