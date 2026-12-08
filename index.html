@@ -738,9 +738,10 @@ function acctTile(a) {
 function groupTile(g) {
   const accts = groupMembers(g);
   const sum = accts.reduce((t, a) => t + a.balance, 0), ta = totals().a;
-  return `<div class="card acard"><div class="top"><span class="nm">${esc(g.name)}</span><span class="val">${money(sum, true)}</span></div>
-    <div class="sub">${S.settings.hide || !ta ? '' : (sum / ta * 100).toFixed(0) + '% of assets · '}${accts.length} account${accts.length === 1 ? '' : 's'}</div>
-    ${accts.map(a => `<div class="line" data-open="${a.id}" style="cursor:pointer"><span>${catInfo('asset', a.cat)[2]} ${esc(a.name)}</span><span>${money(a.balance, true)}</span></div>`).join('')}</div>`;
+  const shut = (S.settings.collapsed || []).includes(g.id);
+  return `<div class="card acard"><div class="top" data-fold="${g.id}" style="cursor:pointer"><span class="nm"><span class="muted" style="display:inline-block;width:16px">${shut ? '▸' : '▾'}</span>${esc(g.name)}</span><span class="val">${money(sum, true)}</span></div>
+    <div class="sub">${S.settings.hide || !ta ? '' : (sum / ta * 100).toFixed(0) + '% of assets · '}${accts.length} account${accts.length === 1 ? '' : 's'}${shut ? ' · tap to show' : ''}</div>
+    ${shut ? '' : accts.map(a => `<div class="line" data-open="${a.id}" style="cursor:pointer"><span>${catInfo('asset', a.cat)[2]} ${esc(a.name)}</span><span>${money(a.balance, true)}</span></div>`).join('')}</div>`;
 }
 function renderLayout() {
   const L = layout(), wrap = document.getElementById('tiles');
@@ -788,6 +789,8 @@ document.getElementById('layoutReset').onclick = () => {
 };
 document.getElementById('customizeBtn').onclick = () => { show('settings'); document.getElementById('customizeHead').scrollIntoView(); };
 document.getElementById('tiles').addEventListener('click', e => {
+  const f = e.target.closest('[data-fold]');
+  if (f) { const c = S.settings.collapsed || [], id = f.dataset.fold; S.settings.collapsed = c.includes(id) ? c.filter(x => x !== id) : c.concat(id); save(); return; }
   const r = e.target.closest('[data-open]'); if (r && !e.target.closest('.eq,.loan')) openSheet(r.dataset.open);
 });
 
