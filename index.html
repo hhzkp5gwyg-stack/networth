@@ -87,6 +87,17 @@
   .setting:first-child { border-top: 0; }
   .note { font-size: 13px; color: var(--muted); margin: 8px 4px; }
   .hidden { display: none !important; }
+  .lrow { display: flex; align-items: center; gap: 6px; padding: 10px 12px 10px 16px; border-top: 1px solid var(--line); }
+  .lrow:first-child { border-top: 0; }
+  .lrow .nm { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lrow .nm small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+  .lrow button { padding: 7px 11px; border-radius: 10px; font-size: 15px; }
+  .lrow button:disabled { opacity: .3; }
+  .acard .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .acard .nm { font-weight: 650; } .acard .val { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .acard .sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
+  .acard .line { display: flex; justify-content: space-between; font-size: 14px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .acard .line:first-of-type { margin-top: 8px; }
   #assetLoans { margin-top: 18px; }
   #assetLoans h4 { margin: 0; font-size: 16px; }
   .lblock { background: var(--card2); border-radius: 14px; padding: 12px 12px 14px; margin-top: 10px; }
@@ -142,6 +153,8 @@
   <!-- OVERVIEW -->
   <section id="view-overview">
     <h1>Net Worth</h1>
+    <div id="tiles">
+    <div class="tile" data-k="sec:hero">
     <div class="card hero">
       <div class="label">Total net worth</div>
       <div class="big" id="nw">$0</div>
@@ -151,7 +164,9 @@
         <div><div class="k">Debts</div><div class="v neg" id="totD">$0</div></div>
       </div>
     </div>
+    </div>
 
+    <div class="tile" data-k="sec:trend">
     <h2>Trend</h2>
     <div class="card">
       <div class="seg" id="range">
@@ -161,26 +176,41 @@
       </div>
       <div id="chart"></div>
     </div>
+    </div>
 
+    <div class="tile" data-k="sec:equity">
     <h2>Equity</h2>
     <div class="card" id="equity"></div>
-    <p class="note">Equity = what an asset is worth minus the loans against it. Link a loan to an asset by editing the debt.</p>
+    <p class="note">Equity = what an asset is worth minus the loans against it.</p>
+    </div>
 
+    <div class="tile" data-k="sec:interest">
     <h2>Interest on your loans</h2>
     <div class="card" id="loanInterest"></div>
     <p class="note">Each bar splits this month's payment into interest (red) and principal that pays down the loan (green). Tap a loan for its full amortization schedule.</p>
+    </div>
 
+    <div class="tile" data-k="sec:debt">
     <h2>Debt summary</h2>
     <div class="card"><div class="stats" id="debtStats"></div></div>
+    </div>
 
+    <div class="tile" data-k="sec:groups">
     <h2>Groups</h2>
     <div class="card" id="groups"></div>
+    </div>
 
+    <div class="tile" data-k="sec:acats">
     <h2>Assets by category</h2>
     <div class="card" id="assetCats"></div>
+    </div>
 
+    <div class="tile" data-k="sec:dcats">
     <h2>Debts by category</h2>
     <div class="card" id="debtCats"></div>
+    </div>
+    </div>
+    <button id="customizeBtn" style="width:100%;margin-top:22px">Customize this screen</button>
   </section>
 
   <!-- ACCOUNTS -->
@@ -204,6 +234,14 @@
     </div>
     <input type="file" id="importFile" accept="application/json,.json" class="hidden">
     <p class="note">Everything is stored only on this iPhone, in this app. Nothing is sent anywhere. Export a backup now and then (save it to Files or iCloud Drive) in case you delete the app or change phones.</p>
+    <h2 id="customizeHead">Customize Overview</h2>
+    <div class="list" id="layoutList"></div>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <select id="layoutAdd" style="flex:1"></select>
+      <button id="layoutAddBtn" class="primary">Add</button>
+    </div>
+    <button id="layoutReset" style="width:100%;margin-top:10px">Reset to the original layout</button>
+    <p class="note">Use ↑ and ↓ to move a tile, ✕ to take it off the Overview. Add tiles for single accounts or groups from the list.</p>
     <h2>Asset groups</h2>
     <div class="list" id="groupList"></div>
     <button id="addGroupBtn" style="width:100%;margin-top:10px">+ Add a group</button>
@@ -351,6 +389,7 @@ function render() {
   renderLoanInterest();
   renderDebtStats();
   renderGroups(t.a);
+  renderLayout();
   renderCats('asset', 'assetCats', t.a);
   renderCats('debt', 'debtCats', t.d);
   renderList('asset', 'assetList', 'aCount');
@@ -624,6 +663,101 @@ document.getElementById('gDel').onclick = () => {
 };
 document.getElementById('addGroupBtn').onclick = () => openGroup();
 document.getElementById('groupList').onclick = e => { const r = e.target.closest('.row[data-g]'); if (r) openGroup(r.dataset.g); };
+
+// ---- customizable Overview ----
+const SECTIONS = [['sec:hero', 'Net worth'], ['sec:trend', 'Trend chart'], ['sec:equity', 'Equity'], ['sec:interest', 'Interest on your loans'],
+  ['sec:debt', 'Debt summary'], ['sec:groups', 'All groups'], ['sec:acats', 'Assets by category'], ['sec:dcats', 'Debts by category']];
+function defaultLayout() { return SECTIONS.map(x => x[0]); }
+function layout() {
+  if (!Array.isArray(S.settings.layout)) S.settings.layout = defaultLayout();
+  return S.settings.layout.filter(validKey);
+}
+function validKey(k) {
+  const [t, id] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)];
+  if (t === 'sec') return SECTIONS.some(x => x[0] === k);
+  if (t === 'acct') return S.accounts.some(a => a.id === id);
+  if (t === 'grp') return S.settings.groups.some(g => g.id === id);
+  return false;
+}
+function keyLabel(k) {
+  const id = k.slice(k.indexOf(':') + 1);
+  if (k.startsWith('sec:')) return [SECTIONS.find(x => x[0] === k)[1], 'Section'];
+  if (k.startsWith('acct:')) { const a = S.accounts.find(x => x.id === id); return [a.name, (a.kind === 'asset' ? 'Account · ' : 'Debt · ') + catInfo(a.kind, a.cat)[1]]; }
+  const g = S.settings.groups.find(x => x.id === id); return [g.name, 'Group'];
+}
+function acctTile(a) {
+  const info = catInfo(a.kind, a.cat);
+  let h = `<div class="card acard" data-open="${a.id}" style="cursor:pointer"><div class="top"><span class="nm">${info[2]} ${esc(a.name)}</span>
+    <span class="val ${a.kind === 'debt' ? 'neg' : ''}">${money(a.balance, true)}</span></div><div class="sub">${esc(info[1])}${a.updated ? ' · updated ' + new Date(a.updated).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}</div>`;
+  if (a.kind === 'asset') {
+    const e = equityOf(a);
+    if (e.loans.length) {
+      h += e.loans.map(d => `<div class="line"><span>${esc(d.name)}</span><span class="neg">−${money(d.balance, true)}</span></div>`).join('');
+      h += `<div class="line"><b>Equity</b><b class="${e.equity < 0 ? 'neg' : 'pos'}">${money(e.equity, true)}</b></div>`;
+    }
+  } else {
+    const f = loanFacts(a), int = a.balance * (a.rate || 0) / 1200;
+    if (a.rate) h += `<div class="line"><span>Interest this month</span><span class="neg">${money(int)}</span></div>`;
+    if (a.minPay && !f.am.never) h += `<div class="line"><span>Principal this month</span><span class="pos">${money(a.minPay - int)}</span></div>`;
+    if (f.payoff) h += `<div class="line"><span>Paid off</span><span>${monYr(f.payoff)} · ${money(f.am.interest, true)} interest left</span></div>`;
+  }
+  return h + '</div>';
+}
+function groupTile(g) {
+  const accts = S.accounts.filter(a => a.kind === 'asset' && g.cats.includes(a.cat)).sort((p, q) => q.balance - p.balance);
+  const sum = accts.reduce((t, a) => t + a.balance, 0), ta = totals().a;
+  return `<div class="card acard"><div class="top"><span class="nm">${esc(g.name)}</span><span class="val">${money(sum, true)}</span></div>
+    <div class="sub">${S.settings.hide || !ta ? '' : (sum / ta * 100).toFixed(0) + '% of assets · '}${accts.length} account${accts.length === 1 ? '' : 's'}</div>
+    ${accts.map(a => `<div class="line" data-open="${a.id}" style="cursor:pointer"><span>${catInfo('asset', a.cat)[2]} ${esc(a.name)}</span><span>${money(a.balance, true)}</span></div>`).join('')}</div>`;
+}
+function renderLayout() {
+  const L = layout(), wrap = document.getElementById('tiles');
+  wrap.querySelectorAll('.tile.dyn').forEach(n => n.remove());
+  wrap.querySelectorAll('.tile').forEach(n => n.classList.add('hidden'));
+  for (const k of L) {
+    let node;
+    if (k.startsWith('sec:')) { node = wrap.querySelector(`.tile[data-k="${k}"]`); node.classList.remove('hidden'); }
+    else {
+      node = document.createElement('div'); node.className = 'tile dyn'; node.dataset.k = k;
+      const id = k.slice(k.indexOf(':') + 1);
+      node.style.marginTop = '18px';
+      node.innerHTML = (k.startsWith('acct:') ? acctTile(S.accounts.find(a => a.id === id)) : groupTile(S.settings.groups.find(g => g.id === id)));
+    }
+    wrap.appendChild(node);
+  }
+  // settings list
+  document.getElementById('layoutList').innerHTML = L.length ? L.map((k, i) => {
+    const [n, t] = keyLabel(k);
+    return `<div class="lrow" data-k="${esc(k)}"><span class="nm">${esc(n)}<small>${esc(t)}</small></span>
+      <button data-mv="-1" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button data-mv="1" ${i < L.length - 1 ? '' : 'disabled'} aria-label="Move down">↓</button><button data-mv="x" aria-label="Remove">✕</button></div>`;
+  }).join('') : '<div class="empty">The Overview is empty. Add something below.</div>';
+  const hiddenSecs = SECTIONS.filter(x => !L.includes(x[0]));
+  const groupsOut = S.settings.groups.filter(g => !L.includes('grp:' + g.id));
+  const acctsOut = S.accounts.filter(a => !L.includes('acct:' + a.id)).sort((p, q) => p.kind.localeCompare(q.kind) || q.balance - p.balance);
+  let o = '<option value="">Add to Overview…</option>';
+  if (hiddenSecs.length) o += '<optgroup label="Sections">' + hiddenSecs.map(x => `<option value="${x[0]}">${x[1]}</option>`).join('') + '</optgroup>';
+  if (groupsOut.length) o += '<optgroup label="Groups">' + groupsOut.map(g => `<option value="grp:${g.id}">${esc(g.name)}</option>`).join('') + '</optgroup>';
+  if (acctsOut.length) o += '<optgroup label="Accounts">' + acctsOut.map(a => `<option value="acct:${a.id}">${catInfo(a.kind, a.cat)[2]} ${esc(a.name)}</option>`).join('') + '</optgroup>';
+  document.getElementById('layoutAdd').innerHTML = o;
+}
+document.getElementById('layoutList').onclick = e => {
+  const b = e.target.closest('button[data-mv]'); if (!b) return;
+  const L = layout(), k = b.closest('.lrow').dataset.k, i = L.indexOf(k);
+  if (b.dataset.mv === 'x') L.splice(i, 1);
+  else { const j = i + +b.dataset.mv; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; }
+  S.settings.layout = L; save();
+};
+document.getElementById('layoutAddBtn').onclick = () => {
+  const v = document.getElementById('layoutAdd').value; if (!v) return toast('Pick something to add');
+  S.settings.layout = layout().concat(v); save(); toast('Added to the bottom of the Overview');
+};
+document.getElementById('layoutReset').onclick = () => {
+  if (confirm('Put the Overview back to the original layout? Account and group tiles you added are removed.')) { S.settings.layout = defaultLayout(); save(); }
+};
+document.getElementById('customizeBtn').onclick = () => { show('settings'); document.getElementById('customizeHead').scrollIntoView(); };
+document.getElementById('tiles').addEventListener('click', e => {
+  const r = e.target.closest('[data-open]'); if (r && !e.target.closest('.eq,.loan')) openSheet(r.dataset.open);
+});
 
 function renderCats(k, id, total) {
   const el = document.getElementById(id);
