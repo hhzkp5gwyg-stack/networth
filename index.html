@@ -245,7 +245,7 @@
     <h2>Asset groups</h2>
     <div class="list" id="groupList"></div>
     <button id="addGroupBtn" style="width:100%;margin-top:10px">+ Add a group</button>
-    <p class="note">A group adds up assets from the categories you pick, such as checking plus brokerage as non-retirement liquidity.</p>
+    <p class="note">A group adds up whole categories (checking plus brokerage as non-retirement liquidity) or just the accounts you pick (only your USAA accounts). An account can be in more than one group.</p>
     <h2>Danger zone</h2>
     <button class="danger" id="wipeBtn" style="width:100%">Erase all data</button>
   </section>
@@ -299,8 +299,11 @@
   <h3 id="gTitle">Group</h3>
   <label for="gName">Group name</label>
   <input id="gName" placeholder="e.g. Non-retirement liquidity" autocomplete="off">
-  <label>Asset categories in this group</label>
+  <label>Whole categories in this group</label>
   <div class="list" id="gCats"></div>
+  <label>Or pick single accounts</label>
+  <div class="list" id="gAccts"></div>
+  <div class="list" style="margin-top:12px"><div class="pick" id="gShow"><span class="box"></span><span>Show this group on its own on the Overview</span></div></div>
   <div class="actions">
     <button id="gCancel" type="button">Cancel</button>
     <button class="primary" id="gSave" type="button">Save</button>
@@ -604,37 +607,53 @@ function catTotals() {
   for (const a of S.accounts) if (a.kind === 'asset') by[a.cat] = (by[a.cat] || 0) + a.balance;
   return by;
 }
+function groupMembers(g) {
+  const ids = g.accts || [];
+  return S.accounts.filter(a => a.kind === 'asset' && ((g.cats || []).includes(a.cat) || ids.includes(a.id))).sort((p, q) => q.balance - p.balance);
+}
+function groupDesc(g) {
+  const parts = (g.cats || []).map(c => catInfo('asset', c)[1]);
+  const picked = S.accounts.filter(a => (g.accts || []).includes(a.id) && !(g.cats || []).includes(a.cat)).map(a => a.name);
+  return parts.concat(picked).join(', ') || 'nothing picked';
+}
 function renderGroups(totalA) {
-  const el = document.getElementById('groups'), by = catTotals(), gs = S.settings.groups;
+  const el = document.getElementById('groups'), gs = S.settings.groups;
   if (!gs.length) { el.innerHTML = '<div class="muted">No groups. Add one in Settings.</div>'; }
   else el.innerHTML = gs.map(g => {
-    const sum = g.cats.reduce((t, c) => t + (by[c] || 0), 0), pct = totalA ? sum / totalA * 100 : 0;
-    const parts = g.cats.filter(c => by[c] > 0).map(c => catInfo('asset', c)[1] + ' ' + money(by[c], true));
-    const accts = S.accounts.filter(a => a.kind === 'asset' && g.cats.includes(a.cat)).length;
+    const m = groupMembers(g), sum = m.reduce((t, a) => t + a.balance, 0), pct = totalA ? sum / totalA * 100 : 0;
+    const names = m.slice(0, 4).map(a => a.name).join(', ') + (m.length > 4 ? ', …' : '');
     return `<div class="grp"><div class="top"><span class="nm">${esc(g.name)}</span><span class="val">${money(sum, true)}</span></div>
       <div class="bar"><span style="width:${pct}%;background:var(--accent)"></span></div>
-      <div class="sub">${S.settings.hide ? '' : pct.toFixed(0) + '% of assets · '}${accts} account${accts === 1 ? '' : 's'}${parts.length ? ' · ' + esc(parts.join(', ')) : ''}</div></div>`;
+      <div class="sub">${S.settings.hide ? '' : pct.toFixed(0) + '% of assets · '}${m.length} account${m.length === 1 ? '' : 's'}${m.length ? ' · ' + esc(names) : ''}</div></div>`;
   }).join('');
   // settings list
   const gl = document.getElementById('groupList');
   gl.innerHTML = gs.length ? gs.map(g => `<div class="row" data-g="${g.id}"><div class="main"><div class="name">${esc(g.name)}</div>
-      <div class="sub">${esc(g.cats.map(c => catInfo('asset', c)[1]).join(', ') || 'no categories')}</div></div><div class="amt">${money(g.cats.reduce((t, c) => t + (by[c] || 0), 0), true)}</div></div>`).join('')
+      <div class="sub">${esc(groupDesc(g))}</div></div><div class="amt">${money(groupMembers(g).reduce((t, a) => t + a.balance, 0), true)}</div></div>`).join('')
     : '<div class="empty">No groups yet.</div>';
 }
 
 // group editor
-let editingGroup = null, gPicked = [];
+let editingGroup = null, gPicked = [], gAccts = [], gShow = false;
+function drawShow() { const r = document.getElementById('gShow'); r.classList.toggle('on', gShow); r.querySelector('.box').textContent = gShow ? '✓' : ''; }
 function drawGroupCats() {
   const by = catTotals();
   document.getElementById('gCats').innerHTML = CATS.asset.map(c => `<div class="pick ${gPicked.includes(c[0]) ? 'on' : ''}" data-c="${c[0]}">
     <span class="box">${gPicked.includes(c[0]) ? '✓' : ''}</span><span>${c[2]} ${c[1]}</span><span class="amt">${by[c[0]] ? money(by[c[0]], true) : ''}</span></div>`).join('');
+  const assets = S.accounts.filter(a => a.kind === 'asset').sort((p, q) => p.cat === q.cat ? q.balance - p.balance : CATS.asset.findIndex(c => c[0] === p.cat) - CATS.asset.findIndex(c => c[0] === q.cat));
+  document.getElementById('gAccts').innerHTML = assets.length ? assets.map(a => {
+    const viaCat = gPicked.includes(a.cat), on = viaCat || gAccts.includes(a.id);
+    return `<div class="pick ${on ? 'on' : ''}${viaCat ? ' via' : ''}" data-a="${a.id}" style="${viaCat ? 'opacity:.55' : ''}">
+    <span class="box">${on ? '✓' : ''}</span><span>${catInfo('asset', a.cat)[2]} ${esc(a.name)}${viaCat ? ' <span class="muted">(in a category above)</span>' : ''}</span><span class="amt">${money(a.balance, true)}</span></div>`;
+  }).join('') : '<div class="empty">No asset accounts yet.</div>';
 }
 function openGroup(id) {
   const g = id ? S.settings.groups.find(x => x.id === id) : null;
-  editingGroup = g ? g.id : null; gPicked = g ? g.cats.slice() : [];
+  editingGroup = g ? g.id : null; gPicked = g ? (g.cats || []).slice() : []; gAccts = g ? (g.accts || []).slice() : [];
   document.getElementById('gTitle').textContent = g ? 'Edit group' : 'New group';
   document.getElementById('gName').value = g ? g.name : '';
   document.getElementById('gDel').classList.toggle('hidden', !g);
+  gShow = !!(g && layout().includes('grp:' + g.id)); drawShow();
   drawGroupCats();
   document.getElementById('sheetBg').style.display = 'block';
   requestAnimationFrame(() => document.getElementById('gsheet').classList.add('open'));
@@ -648,14 +667,24 @@ document.getElementById('gCats').onclick = e => {
   const r = e.target.closest('.pick'); if (!r) return;
   const c = r.dataset.c; gPicked = gPicked.includes(c) ? gPicked.filter(x => x !== c) : gPicked.concat(c); drawGroupCats();
 };
+document.getElementById('gAccts').onclick = e => {
+  const r = e.target.closest('.pick'); if (!r || r.classList.contains('via')) return;
+  const id = r.dataset.a; gAccts = gAccts.includes(id) ? gAccts.filter(x => x !== id) : gAccts.concat(id); drawGroupCats();
+};
+document.getElementById('gShow').onclick = () => { gShow = !gShow; drawShow(); };
 document.getElementById('gCancel').onclick = closeGroup;
 document.getElementById('gSave').onclick = () => {
   const name = document.getElementById('gName').value.trim();
   if (!name) return toast('Give the group a name');
-  if (!gPicked.length) return toast('Pick at least one category');
   const cats = CATS.asset.map(c => c[0]).filter(c => gPicked.includes(c));
-  if (editingGroup) Object.assign(S.settings.groups.find(x => x.id === editingGroup), { name, cats });
-  else S.settings.groups.push({ id: 'g' + Date.now().toString(36), name, cats });
+  const accts = gAccts.filter(id => S.accounts.some(a => a.id === id && a.kind === 'asset' && !cats.includes(a.cat)));
+  if (!cats.length && !accts.length) return toast('Pick a category or an account');
+  let gid = editingGroup;
+  if (gid) Object.assign(S.settings.groups.find(x => x.id === gid), { name, cats, accts });
+  else { gid = 'g' + Date.now().toString(36); S.settings.groups.push({ id: gid, name, cats, accts }); }
+  const L = layout(), k = 'grp:' + gid;
+  if (gShow && !L.includes(k)) { const at = L.indexOf('sec:hero'); L.splice(at < 0 ? 0 : at + 1, 0, k); }
+  S.settings.layout = gShow ? L : L.filter(x => x !== k);
   save(); closeGroup(); toast('Group saved');
 };
 document.getElementById('gDel').onclick = () => {
@@ -707,7 +736,7 @@ function acctTile(a) {
   return h + '</div>';
 }
 function groupTile(g) {
-  const accts = S.accounts.filter(a => a.kind === 'asset' && g.cats.includes(a.cat)).sort((p, q) => q.balance - p.balance);
+  const accts = groupMembers(g);
   const sum = accts.reduce((t, a) => t + a.balance, 0), ta = totals().a;
   return `<div class="card acard"><div class="top"><span class="nm">${esc(g.name)}</span><span class="val">${money(sum, true)}</span></div>
     <div class="sub">${S.settings.hide || !ta ? '' : (sum / ta * 100).toFixed(0) + '% of assets · '}${accts.length} account${accts.length === 1 ? '' : 's'}</div>
