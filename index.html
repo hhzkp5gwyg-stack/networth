@@ -232,6 +232,16 @@
     <div class="card"><div class="stats" id="debtStats"></div></div>
     </div>
 
+    <div class="tile" data-k="sec:payoff">
+    <h2>Payoff planner</h2>
+    <div class="card">
+      <label for="lump" style="margin-top:0">If I put a lump sum toward one loan</label>
+      <input id="lump" inputmode="decimal" placeholder="e.g. 25,000" autocomplete="off">
+      <div id="payoff" style="margin-top:12px"></div>
+    </div>
+    <p class="note">Each row is the whole amount going to that one loan, with the same monthly payment as now. Loans are listed by rate, since paying one down earns exactly its rate, with no risk. Long loans like a mortgage show big savings because they're spread over many years. Some lenders lower the payment instead (a recast); ask yours.</p>
+    </div>
+
     <div class="tile" data-k="sec:groups">
     <h2>Groups</h2>
     <div class="card" id="groups"></div>
@@ -429,6 +439,12 @@ function withGroups(s) {
     if (Array.isArray(L) && !L.includes('sec:mix')) { const at = L.indexOf('sec:hero'); L.splice(at < 0 ? 0 : at + 1, 0, 'sec:mix'); }
     s.settings.mixAdded = true;
   }
+  // Dec 2026: Payoff planner goes under the debt summary on layouts saved before it existed.
+  if (!s.settings.payoffAdded) {
+    const L = s.settings.layout;
+    if (Array.isArray(L) && !L.includes('sec:payoff')) { const at = L.indexOf('sec:debt'); L.splice(at < 0 ? L.length : at + 1, 0, 'sec:payoff'); }
+    s.settings.payoffAdded = true;
+  }
   return s;
 }
 const GCOLORS = ['#4da3ff', '#34c58a', '#f5b942', '#b083ff', '#ff8a5c', '#3cc8d8', '#ff6b9e', '#9bc45a', '#8ea0b3'];
@@ -524,6 +540,7 @@ function render() {
   renderEquity();
   renderLoanInterest();
   renderDebtStats();
+  renderPayoff();
   renderGroups(t.a);
   renderLayout();
   renderCats('asset', 'assetCats', t.a);
@@ -860,7 +877,7 @@ document.getElementById('groupList').onclick = e => { const r = e.target.closest
 
 // ---- customizable Overview ----
 const SECTIONS = [['sec:hero', 'Net worth'], ['sec:mix', 'Asset mix'], ['sec:trend', 'Trend chart'], ['sec:equity', 'Equity'], ['sec:interest', 'Interest on your loans'],
-  ['sec:debt', 'Debt summary'], ['sec:groups', 'All groups'], ['sec:acats', 'Assets by category'], ['sec:dcats', 'Debts by category']];
+  ['sec:debt', 'Debt summary'], ['sec:payoff', 'Payoff planner'], ['sec:groups', 'All groups'], ['sec:acats', 'Assets by category'], ['sec:dcats', 'Debts by category']];
 function defaultLayout() { return SECTIONS.map(x => x[0]); }
 function layout() {
   if (!Array.isArray(S.settings.layout)) S.settings.layout = defaultLayout();
@@ -1351,6 +1368,36 @@ document.getElementById('hLoad').onclick = () => {
   }
   hData = null; save(); closeX('hsheet'); toast(`Loaded ${nb} past balances${nd ? ', ' + nd + ' net worth dates' : ''}${nm ? ', ' + nm + ' months of income' : ''}`);
 };
+
+// ---- payoff planner ----
+let lumpVal = '';
+function renderPayoff() {
+  const el = document.getElementById('payoff'), L = parseNum(lumpVal);
+  const loans = S.accounts.filter(a => a.kind === 'debt' && a.balance > 0);
+  if (!loans.length) { el.innerHTML = '<div class="muted">No loans to pay down.</div>'; return; }
+  if (!(L > 0)) { el.innerHTML = '<div class="muted">Type an amount to see what it saves on each loan.</div>'; return; }
+  const rows = loans.map(d => {
+    if (!d.rate || !d.minPay) return { d, skip: 'Add its interest rate and monthly payment to compare it.' };
+    const now = amortize(d.balance, d.rate, d.minPay, 0);
+    if (now.never) return { d, skip: 'The payment doesn’t cover the interest, so it never pays off.' };
+    if (L >= d.balance) return { d, full: true, saved: now.interest, sooner: now.months, left: L - d.balance };
+    const after = amortize(d.balance - L, d.rate, d.minPay, 0);
+    return { d, saved: now.interest - after.interest, sooner: now.months - after.months, end: after.months };
+  });
+  const ok = rows.filter(r => !r.skip).sort((p, q) => q.d.rate - p.d.rate || q.saved - p.saved), best = ok[0];
+  el.innerHTML = ok.concat(rows.filter(r => r.skip)).map(r => {
+    const head = `<div class="top"><span>${catInfo('debt', r.d.cat)[2]} ${esc(r.d.name)} ${r.d.rate ? `<span class="muted" style="font-weight:500">· ${r.d.rate}%</span>` : ''}</span>
+      <span class="${r.skip ? 'muted' : 'pos'}">${r.skip ? '' : 'saves ' + money(r.saved, true)}</span></div>`;
+    let sub;
+    if (r.skip) sub = r.skip;
+    else if (r.full) sub = `Pays it off now (${money(r.d.balance, true)})${r.left >= 1 ? ', with ' + money(r.left, true) + ' left over' : ''} · frees ${money(r.d.minPay, true)} a month · ${span(r.sooner)} sooner`;
+    else sub = `Paid off ${monYr(addMonths(r.end - 1))} instead of ${monYr(addMonths(r.end + r.sooner - 1))} · ${span(r.sooner)} sooner`;
+    const tag = r === best && ok.length > 1 ? ' <span style="color:var(--accent);font-weight:700">· highest rate</span>' : '';
+    return `<div class="loan" data-id="${r.d.id}">${head}<div class="sub">${sub}${tag}</div></div>`;
+  }).join('');
+}
+document.getElementById('lump').addEventListener('input', e => { lumpVal = e.target.value; renderPayoff(); });
+document.getElementById('payoff').onclick = e => { const r = e.target.closest('.loan[data-id]'); if (r) openSheet(r.dataset.id); };
 
 // ---- navigation ----
 let currentView = 'overview';
